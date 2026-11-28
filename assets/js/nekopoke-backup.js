@@ -113,6 +113,9 @@
       say('保存できませんでした（容量不足の可能性）。元のデータはそのままです。', true); return;
     }
     say('✅ 読み込みました。画面を更新します…');
+    /* 一部のアプリは閉じる直前(beforeunload)に画面の中身を保存し直すため、読み込んだ値を pagehide/unload で書き戻してから再読み込みする */
+    var reapply = function () { try { Object.keys(inc).forEach(function (k) { store.setItem(k, inc[k]); }); } catch (e) {} };
+    window.addEventListener('pagehide', reapply); window.addEventListener('unload', reapply);
     setTimeout(function () { location.reload(); }, 400);
   }
 
