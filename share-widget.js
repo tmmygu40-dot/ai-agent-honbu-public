@@ -15,17 +15,26 @@
     return t;
   }
   function getShareUrl(){
+    // canonical は既に %エンコード済み。new URL() で「日本語が混ざっていても1回だけ」エンコードされた形に揃え、
+    // クエリ・ハッシュを落として本番ドメインに固定する (二重エンコード防止)。
     var c = document.querySelector('link[rel="canonical"]');
-    return (c && c.href) ? c.href : window.location.href.split('#')[0];
+    var raw = (c && c.getAttribute('href')) ? c.getAttribute('href') : window.location.href;
+    try {
+      var u = new URL(raw, window.location.href);
+      u.hash = ''; u.search = '';
+      return u.href;
+    } catch(e){ return window.location.href.split('#')[0]; }
   }
   function buildXUrl(title, url){
+    // url= には「1回だけエンコード済みのURL」をそのまま渡す。encodeURIComponent は & ? # などを守るためのクエリ値エンコード(1段)のみ。
     return 'https://x.com/intent/tweet'
       + '?text=' + encodeURIComponent(title)
       + '&url='  + encodeURIComponent(url)
       + '&hashtags=' + encodeURIComponent(SITE_TAG);
   }
-  function buildLineUrl(url){
-    return 'https://line.me/R/share?text=' + encodeURIComponent(url);
+  function buildLineUrl(title, url){
+    // LINE は text= にタイトル＋URL(1回エンコード済み・クリック可能な形) を入れる
+    return 'https://line.me/R/share?text=' + encodeURIComponent(title + '\n' + url);
   }
 
   function copyText(text, cb){
@@ -89,7 +98,7 @@
 
   var lineBtn = document.createElement('a');
   lineBtn.textContent = 'LINEで送る';
-  lineBtn.href = buildLineUrl(url);
+  lineBtn.href = buildLineUrl(title, url);
   lineBtn.target = '_blank';
   lineBtn.rel = 'noopener';
   lineBtn.style.cssText = btnCss('#06C755', '#fff');

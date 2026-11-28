@@ -38,13 +38,56 @@
     return '🔗';
   }
 
+  // ---- 小分けインデックス (related-index/NNN.json) 方式 ----
+  // 以前は全アプリページが 1.5MB のトップページ(index.html)を毎回取得していた。
+  // 今は該当アプリが入った小さな JSON (約14KB/分割・128分割) を1本だけ取得する。
+  // 生成: build_related_index.py (related-apps-data.json から)。未登録アプリは従来方式にフォールバック。
+  var SHARDS = 128;
+  var scriptEl = document.currentScript;
+  var BASE = (function(){
+    try { return new URL('./', scriptEl && scriptEl.src ? scriptEl.src : document.baseURI).href; }
+    catch(e){ return '../'; }
+  })();
+
+  // 共通: 全角数字/カンマの入力正規化スクリプトを読み込む (失敗しても無視)
+  if(!window.__nekoInputNormalizeLoaded){
+    try {
+      var nz = document.createElement('script');
+      nz.src = BASE + 'input-normalize.js';
+      nz.async = true;
+      nz.onerror = function(){};
+      document.head.appendChild(nz);
+    } catch(e){}
+  }
+
+  function shardOf(name){   // build_related_index.py の shard_of() と同一 (UTF-16コードユニットの31進ハッシュ)
+    var h = 0;
+    for(var i=0; i<name.length; i++) h = (Math.imul(h, 31) + name.charCodeAt(i)) >>> 0;
+    return h % SHARDS;
+  }
+
+  function fetchIndexed(current){
+    var id = ('00' + shardOf(current)).slice(-3);
+    return fetch(BASE + 'related-index/' + id + '.json').then(function(r){
+      if(!r.ok) throw new Error('shard');
+      return r.json();
+    }).then(function(map){
+      var items = map[current];
+      if(!items || !items.length) return null;
+      return items.map(function(x){
+        return Array.isArray(x) ? { folder: x[0], name: x[1] } : { folder: x, name: x };
+      });
+    });
+  }
+
+  // フォールバック (旧方式): トップページの一覧から文字の近いものを選ぶ。インデックス未登録の新規アプリ用
   function fetchAppList(){
-    return fetch('../index.html').then(function(r){ return r.text(); }).then(function(html){
+    return fetch(BASE + 'index.html').then(function(r){ return r.text(); }).then(function(html){
       var apps = [], re = /<a[^>]+href="\.\/([^\/"?#]+)\/?"[^>]*>([^<]+)<\/a>/g, m;
       while((m = re.exec(html)) !== null){
         var folder;
         try { folder = decodeURIComponent(m[1]); } catch(e){ folder = m[1]; }
-        if(/\.html$/i.test(folder)) continue;
+        if(/\.html$/i.test(folder) || folder === 'category') continue;
         var label = m[2].trim();
         apps.push({ folder: folder, name: label || folder });
       }
@@ -82,7 +125,7 @@
     list.style.cssText = 'display:flex;flex-direction:column;gap:0.4rem;';
     items.forEach(function(a){
       var link = document.createElement('a');
-      link.href = '../' + encodeURIComponent(a.folder) + '/';
+      link.href = BASE + encodeURIComponent(a.folder) + '/';
       link.textContent = pickEmoji(a.name) + ' ' + a.name;
       link.style.cssText = 'display:block;padding:0.6rem 0.8rem;font-size:0.92rem;color:#1c1917;background:#f5f0e8;border:1px solid #e8ddd0;border-radius:9px;text-decoration:none;';
       list.appendChild(link);
@@ -94,7 +137,13 @@
 
   var current = getCurrentAppName();
   if(!current) return;
-  fetchAppList().then(function(apps){
-    render(pickRelated(apps, current, 3));
-  }).catch(function(){});
+  fetchIndexed(current).then(function(items){
+    if(items) return items;
+    return fetchAppList().then(function(apps){ return pickRelated(apps, current, 3); });
+  }).then(function(items){
+    render(items);
+  }).catch(function(){
+    // インデックス取得に失敗した場合も旧方式を試す
+    fetchAppList().then(function(apps){ render(pickRelated(apps, current, 3)); }).catch(function(){});
+  });
 })();
