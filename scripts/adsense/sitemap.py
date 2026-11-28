@@ -28,7 +28,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--repo', default='.'); ap.add_argument('--base', required=True)
     ap.add_argument('--today', required=True); ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args(); R = Path(a.repo).resolve()
-    changed = set(x for x in subprocess.check_output(['git', '-C', str(R), 'diff', '--name-only', '-z', a.base], text=True).split('\0') if x)
+    changed = set(x for x in subprocess.check_output(['git', '-C', str(R), 'diff', '--name-only', '-z', a.base], encoding='utf-8').split('\0') if x)
     sm = (R / 'sitemap.xml').read_text(encoding='utf-8')
     ent = re.findall(r'<url><loc>([^<]*)</loc><lastmod>([^<]*)</lastmod><changefreq>([^<]*)</changefreq><priority>([^<]*)</priority></url>', sm)
     seen = set(); out = []; dropped = 0

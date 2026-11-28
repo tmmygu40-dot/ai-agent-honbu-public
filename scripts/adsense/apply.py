@@ -80,8 +80,11 @@ def main():
     ap.add_argument('--repo', default='.'); ap.add_argument('--steps', default='noindex,ads,dup,gc,footer')
     ap.add_argument('--data', default='scripts/adsense/data'); ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args(); R = Path(a.repo).resolve(); D = R / a.data; steps = set(a.steps.split(','))
-    files = [f for f in subprocess.check_output(['git', '-C', str(R), 'ls-files', '-z', '*.html'], text=True).split('\0') if f]
+    files = [f for f in subprocess.check_output(['git', '-C', str(R), 'ls-files', '-z', '*.html'], encoding='utf-8').split('\0') if f]
     noidx = set(x for x in (D / 'noindex_apps.txt').read_text(encoding='utf-8').split('\n') if x)
+    _exp = D / 'expired_apps.txt'
+    if _exp.is_file():
+        noidx |= set(x for x in _exp.read_text(encoding='utf-8').split('\n') if x and not x.startswith('#'))
     links = json.loads((D / 'keeper_links.json').read_text(encoding='utf-8'))
     ktitle = {}
     for k in set(links.values()):
