@@ -12,11 +12,14 @@ fail = []; info = {}
 def F(msg):
     if len(fail) < 60: fail.append(msg)
 noidx = set(x for x in (D / 'noindex_apps.txt').read_text(encoding='utf-8').split('\n') if x)
+_exp = D / 'expired_apps.txt'
+if _exp.is_file():
+    noidx |= set(x for x in _exp.read_text(encoding='utf-8').split('\n') if x and not x.startswith('#'))
 links = json.loads((D / 'keeper_links.json').read_text(encoding='utf-8'))
 rescued = set(r['app'] for r in csv.DictReader(open(D / 'rescued_from_noindex.csv', encoding='utf-8-sig')))
 cat = json.loads((R / 'app-category-index.json').read_text(encoding='utf-8'))['apps']
 slugs = [a['app_slug'] for a in cat]
-files = [f for f in subprocess.check_output(['git', '-C', str(R), 'ls-files', '-z', '*.html'], text=True).split('\0') if f]
+files = [f for f in subprocess.check_output(['git', '-C', str(R), 'ls-files', '-z', '*.html'], encoding='utf-8').split('\0') if f]
 p = subprocess.Popen(['git', '-C', str(R), 'cat-file', '--batch'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def base_of(path):
     p.stdin.write((BASE + ':' + path + '\n').encode('utf-8')); p.stdin.flush()
