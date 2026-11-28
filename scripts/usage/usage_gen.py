@@ -9,7 +9,7 @@ def clean(t):
     t = EMOJI.sub('', t or ''); return re.sub(r'\s+', ' ', t).strip().strip('：:').strip()
 def label_clean(t):
     t = clean(t); t = re.sub(r'\s*[*＊※]+\s*$', '', t); t = re.split(r'\s*[：:]\s*', t)[0] if (re.search(r'[：:]\s*\S{0,6}$', t) and not re.search(r'[（(]', t)) else t; t = re.sub(r'\s*[（(](必須|任意)[）)]\s*$', '', t); return t.strip()
-CALC = re.compile(r'計算|診断|判定|チェック|試算|見積|比較|算出|シミュレ|生成|作成|表示|確認|検索|抽選|出す|変換|分析|探す|決める|スタート|開始|引く|回す|占う|シャッフル')
+CALC = re.compile(r'判断|決定|調べ|求め|見る|作る|計算|診断|判定|チェック|試算|見積|比較|算出|シミュレ|生成|作成|表示|確認|検索|抽選|出す|変換|分析|探す|決める|スタート|開始|引く|回す|占う|シャッフル')
 SAMPLE = re.compile(r'サンプル|例を|入力例|デモ|試す')
 COPY = re.compile(r'コピー')
 CLEAR = re.compile(r'リセット|クリア|消去|やり直|全削除|すべて削除|全て削除|初期化|もう一度|最初から')
@@ -190,7 +190,7 @@ def compose(slug, f):
         if f['res']:
             where = '「%s」を押すと、結果欄に%sが表示されます。' % (main['text'], jp_list(f['res'], 3))
         else:
-            where = ['「%s」を押すと、結果がこのページ内の結果欄に表示されます。', '「%s」を押したあと、ページの結果欄に結果が出ます。', '結果は「%s」を押すと、同じページの結果欄に表示されます。'][pick(slug, 8, 3)] % main['text']
+            where = ['「%s」を押すと、結果がこのページ内の結果欄に表示されます。', '「%s」を押したあと、ページの結果欄に結果が出ます。'][pick(slug, 8, 2)] % main['text']
             if lab1: where = '「%s」などを入力して' % lab1 + where
         qs.append((['結果はどこに表示されますか？', '「%s」を押したあと、結果はどこで見られますか？' % main['text'], '計算（判定）の結果はどこに出ますか？'][pick(slug, 3, 3)], where))
     elif samples:
@@ -219,7 +219,7 @@ def render(slug, d, jsonld=True, faq_only=False):
     css = 'margin:1.2rem 0;padding:1rem 1.2rem;background:#fff;border:1px solid #e8ddd0;border-radius:12px;line-height:1.8;font-size:.92rem;color:#333'
     h2 = '<h2 style="font-size:1.05rem;margin:0 0 .4rem">%s</h2>'
     if faq_only:
-        out = '<!-- np-usage:auto -->\n<section class="np-usage" style="%s">' % css + h2 % (e(d['name']) + 'の入力と結果のQ&amp;A') + '<dl style="margin:0">%s</dl></section>' % qa
+        out = '<!-- np-usage:auto -->\n<section class="np-usage" style="%s">' % css + h2 % '入力と結果のQ&amp;A' + '<dl style="margin:0">%s</dl></section>' % qa
     else:
         steps = ''.join('<li>%s</li>' % e(x) for x in d['steps'])
         out = ('<!-- np-usage:auto -->\n<section class="np-usage" style="%s">' % css + h2 % (e(d['name']) + 'の使い方') +

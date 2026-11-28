@@ -17,7 +17,9 @@ CONTROLS = {'input', 'select', 'textarea', 'canvas', 'button'}
 EXPL_CLASSES = {'howto-card', 'usecase-card', 'desc4-card', 'desc4-block', 'desc4-section', 'desc-card', 'desc-section', 'explain-card', 'feature-card',
                 'info-card', 'nekopoke-enrich', 'intro', 'about-card', 'description-card'}
 BOTTOM_ANCHORS = {'faq-card', 'desc4-card', 'desc4-block', 'disclaimer-card', 'source-note', 'back-link', 'np-law-note', 'law-note'}
-RISKY_JS = re.compile(r'firstElementChild|lastElementChild|nextElementSibling|previousElementSibling|\.children\s*\[|:first-child|:nth-child|:first-of-type|querySelector(All)?\(\s*[\'"](\.card|\.container|body\s*>|\.wrap)')
+# 説明ブロックの位置に依存しそうなJS（先頭の .card を拾う・コンテナの子を番号で拾う等）だけを除外する。
+# 入力欄まわりの nextElementSibling / .children[ / li:nth-child などは、動かすブロックとは無関係なので除外しない。
+RISKY_JS = re.compile(r'''querySelector(All)?\(\s*['"]\.card['"]\s*\)|querySelectorAll?\(\s*['"]\.card:|\.(card|howto-card|usecase-card|lead-desc)[\w\s>.\-]*:(nth|first|last)-|(container|wrapper|wrap|main|document\.body|body)\s*\.(children|firstElementChild|lastElementChild)|\.container\s*>\s*:(nth|first)''')
 
 def lead_split(inner):
     """lead-desc の最初の1文と残りに分ける（タグを含む場合は分けない）"""
@@ -206,3 +208,50 @@ def bottom_insert_point(src, page_dir):
     bl = [k for k in kids if 'back-link' in k.cls()]
     if bl: return bl[-1].start
     return c.close_start
+
+
+# ---- ブラウザ(=lxml)のDOMで見ても、移動先・挿入先が「ツールと同じコンテナ」であることの確認 ----
+def _lxml():
+    from lxml import html as LH, etree
+    return LH, etree
+
+def dom_container_path(src):
+    """lxmlのDOMで、h1と最初の入力欄の共通の祖先（コンテナ）の位置パスを返す。見つからなければ None"""
+    LH, etree = _lxml()
+    try: doc = LH.fromstring(src)
+    except Exception: return None
+    body = doc.find('body')
+    if body is None: return None
+    h1 = body.find('.//h1')
+    if h1 is None: return None
+    seen_h1 = False; first = None
+    for e in body.iter():
+        if e is h1: seen_h1 = True; continue
+        if not seen_h1 or not isinstance(e.tag, str) or e.tag not in CONTROLS: continue
+        if e.tag == 'input' and (e.get('type') or '').lower() == 'hidden': continue
+        bad = False
+        for a in e.iterancestors():
+            sc = (a.get('class') or '') + ' ' + (a.get('id') or '')
+            if re.search(r'(^|[\s-])np-|fav|share', sc): bad = True; break
+        if bad: continue
+        first = e; break
+    if first is None: return None
+    anc = set(h1.iterancestors())
+    c = first
+    while c is not None and c not in anc: c = c.getparent()
+    return c.getroottree().getpath(c) if c is not None else None
+
+def dom_ok(before, after, mark):
+    """after に入れた目印コメント(mark)の親が、before のコンテナと同じ位置か"""
+    LH, etree = _lxml()
+    p0 = dom_container_path(before)
+    if not p0: return False
+    try: d1 = LH.fromstring(after)
+    except Exception: return False
+    found = False
+    for cm in d1.iter(etree.Comment):
+        if mark in (cm.text or ''):
+            found = True
+            par = cm.getparent()
+            if par is None or par.getroottree().getpath(par) != p0: return False
+    return found

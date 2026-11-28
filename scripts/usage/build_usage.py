@@ -7,7 +7,7 @@
     オプション: --only スラッグ,スラッグ  --no-reloc  --no-usage  --thin-csv content/thin_audit_current.csv
 
 1) 説明文の移動（toolfirst.py）: h1とリード1文の下にツール、長い説明（使い方カード・こんな場面・このツールでできること等）はツールの下へ。文章は変えない。
-2) 薄いアプリ: A=「使い方」見出し/カードが無い → 使い方3-4手順＋よくある質問2-3件、B=使い方はあるが内容が薄い(thin CSV の tier C か 固有文字<450) → 入力と結果についてのQ&A 2-3件だけ。
+2) 薄いアプリ: A=「使い方」見出し/カードが無い → 使い方3-4手順＋よくある質問2-3件、B=使い方はあるが内容が薄い(thin CSV の tier C か 固有文字<570（下位約25%）) → 入力と結果についてのQ&A 2-3件だけ。
    中身はそのページの入力欄・ボタン・結果欄・保存の有無から作る。事実が足りないページは書かずにスキップ一覧へ。
 目印: <!-- np-toolfirst:start/end -->, <!-- np-usage:auto -->
 """
@@ -18,6 +18,7 @@ import toolfirst as T
 import usage_gen as U
 from lxml import html as LH
 
+THIN_UNIQUE = 570   # 固有文字数がこれ未満（公開アプリの下位約25%）は「薄い」とみなす
 USAGE_RX = re.compile(r'使い方|使いかた|つかい方|ご利用方法|利用方法|how\s*to', re.I)
 
 def has_usage(src):
@@ -57,11 +58,16 @@ def main():
             if 'skip' in an:
                 row['reloc'] = an['skip']; row['note'] = ';'.join(an.get('notes', []))[:80]
             else:
-                src = T.apply_plan(src, an); row['reloc'] = 'moved:%d' % len(an['plan'])
+                new = T.apply_plan(src, an)
+                if T.dom_ok(src, new, 'np-toolfirst:start'): src = new; row['reloc'] = 'moved:%d' % len(an['plan'])
+                else: row['reloc'] = 'skip:dom_mismatch'
+        if not a.no_usage and 'np-usage:auto' in src:
+            m_ = re.search(r'class="np-usage".*?</section>', src, re.S)
+            row['usage'] = 'present:' + ('A' if m_ and '<ol' in m_.group(0) else 'B'); row['group'] = row['usage'][-1]
         if not a.no_usage and 'np-usage:auto' not in src:
             u = has_usage(src)
             t = thin.get(s)
-            grp = 'A' if not u else ('B' if (t and (t['tier'] == 'C' or int(t['unique_chars'] or 9999) < 450)) else '')
+            grp = 'A' if not u else ('B' if (t and (t['tier'] == 'C' or int(t['unique_chars'] or 9999) < THIN_UNIQUE)) else '')
             row['group'] = grp
             if grp:
                 keymapped = 'nekopoke-backup.js' in src
@@ -74,7 +80,9 @@ def main():
                     else:
                         ld = (grp == 'A') and ('FAQPage' not in src)
                         html_ = U.render(s, d, ld, faq_only=(grp == 'B'))
-                        src = src[:pt] + html_ + src[pt:]; row['usage'] = 'added:' + grp
+                        new = src[:pt] + html_ + src[pt:]
+                        if T.dom_ok(src, new, 'np-usage:auto'): src = new; row['usage'] = 'added:' + grp
+                        else: row['usage'] = 'skip:dom_mismatch'
         row['bytes_after'] = len(src.encode('utf-8'))
         if src != src0 and a.apply: p.write_bytes(src.encode('utf-8'))
         row['changed'] = int(src != src0)
