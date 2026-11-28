@@ -221,7 +221,7 @@
   <header class="app-header">
     <h1>💰 ふるさと納税医療費控除比較シミュレーター</h1>
 <!-- np-law-note -->
-<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ ご注意：このツールは、税金・社会保険の数値（基礎控除・給与所得控除・いわゆる「年収の壁」など）を目安として計算しています。2025年分以降は制度改正があり、実際の金額と異なる場合があります。大切な判断の前に、国税庁などの公式情報で最新の数値をご確認ください。</p>
+<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ 令和8年分（2026年中の収入）の制度で計算しています。所得税の基礎控除は104万円（合計所得489万円以下）、給与所得控除の最低は74万円です。住民税は基礎控除が別で最高43万円のままなので、住民税の課税所得は所得税とは別に計算しています。社会保険料は年収の15%、返礼品価値は上限額の約30%という仮定の概算です。出典：国税庁 タックスアンサー No.1199・No.1410・No.2260・No.1120、総務省 令和8年度税制改正（個人住民税）。</p>
 <!-- nekopoke:enrich:v1:start -->
 <section class="nekopoke-enrich" style="max-width:960px;margin:1.4rem 0;padding:1rem 1.2rem;background:#fff;border:1px solid #ecd9b0;border-radius:14px;line-height:1.85;font-size:0.95rem;color:#333;">
   <h2 style="font-size:1.05rem;font-weight:800;margin:0 0 0.5rem;color:#a06000;border-bottom:2px solid #f5a623;padding-bottom:0.3rem;">このツールでできること</h2>
@@ -259,7 +259,7 @@
       <label for="family">配偶者・扶養</label>
       <select id="family">
         <option value="single">独身・扶養なし</option>
-        <option value="spouse">配偶者あり（扶養内）</option>
+        <option value="spouse">配偶者あり（配偶者の給与が136万円以下）</option>
         <option value="spouse1">配偶者あり＋子1人</option>
         <option value="spouse2">配偶者あり＋子2人</option>
       </select>
@@ -327,7 +327,8 @@
 
   <a class="back-link" href="../index.html">← アプリ一覧に戻る</a>
 
-  <script>
+  <script src="../tax-rules.js"></script>
+<script>
   // ── 所得税速算表（課税所得 → 税率, 控除額） ──
   function getIncomeTaxRate(taxableIncome) {
     if (taxableIncome <= 1950000) return { rate: 0.05, deduction: 0 };
@@ -341,12 +342,8 @@
 
   // ── 給与所得控除 ──
   function getSalaryDeduction(income) {
-    if (income <= 1625000) return 550000;
-    if (income <= 1800000) return income * 0.4 - 100000;
-    if (income <= 3600000) return income * 0.3 + 80000;
-    if (income <= 6600000) return income * 0.2 + 440000;
-    if (income <= 8500000) return income * 0.1 + 1100000;
-    return 1950000;
+    // 令和8年分（tax-rules.js の共通データ）
+    return NekoTax.salaryDeduction(income, 2026);
   }
 
   // ── 扶養控除額 ──
@@ -369,10 +366,10 @@
 
     // 給与所得
     var salaryDeduction = getSalaryDeduction(income);
-    var salaryIncome = income - salaryDeduction;
+    var salaryIncome = NekoTax.salaryIncome(income, 2026);
 
-    // 所得控除（基礎控除48万 + 社会保険料概算15% + 扶養系）
-    var basicDeduction = 480000;
+    // 所得控除（所得税：令和8年分の基礎控除 + 社会保険料概算15% + 扶養系）
+    var basicDeduction = NekoTax.basicDeduction(salaryIncome, 2026);
     var socialInsurance = Math.round(income * 0.15);
     var familyDeduction = getFamilyDeduction(family);
     var totalDeduction = basicDeduction + socialInsurance + familyDeduction;
@@ -384,7 +381,9 @@
 
     // ── ふるさと納税控除上限 ──
     // 住民税所得割額
-    var municipalTaxableIncome = taxableIncome; // 簡易的に同額
+    // 住民税は基礎控除が別（最高43万円）・配偶者/扶養控除の額も所得税と違う（33万円）
+    var famRes = family === "single" ? 0 : (family === "spouse" ? 330000 : (family === "spouse1" ? 660000 : 990000));
+    var municipalTaxableIncome = Math.max(0, salaryIncome - socialInsurance - NekoTax.resBasicDeduction(salaryIncome) - famRes);
     var municipalTax = municipalTaxableIncome * 0.10;
     // 上限額 = 住民税所得割額 × 20% ÷ (100% - 住民税率10% - 所得税率×1.021) + 2000
     var denominator = 1 - 0.10 - incomeTaxRate * 1.021;

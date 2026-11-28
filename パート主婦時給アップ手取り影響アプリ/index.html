@@ -308,7 +308,7 @@
   <div class="container">
     <h1>パート主婦時給アップ手取り影響シミュレーター</h1>
 <!-- np-law-note -->
-<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ ご注意：このツールは、税金・社会保険の数値（基礎控除・給与所得控除・いわゆる「年収の壁」など）を目安として計算しています。2025年分以降は制度改正があり、実際の金額と異なる場合があります。大切な判断の前に、国税庁などの公式情報で最新の数値をご確認ください。</p>
+<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ 令和8年分（2026年中の給与）の制度で、現在と新しい働き方の手取りを概算します。配偶者控除は給与収入136万円以下、配偶者特別控除は満額（38万円）が169万円まで・207万円未満までが対象、社会保険の扶養は130万円未満が目安です。社会保険料は9.8%、住民税は基礎控除43万円で計算した概算です。出典：国税庁 タックスアンサー No.1195・No.1410、令和8年度税制改正Q&amp;A、厚生労働省「年収の壁」への対応、総務省 令和8年度税制改正（個人住民税）。</p>
     <p class="lead-desc">時給アップで手取りがどう変わるかの目安を計算します。扶養状況や税金・保険を簡易計算して、現実的な収入増を確認できるツールです。</p>
     
     <div class="howto-card">
@@ -359,8 +359,8 @@
         <div class="form-group">
           <label for="dependents">扶養状況</label>
           <select id="dependents">
-            <option value="dependent">配偶者控除対象（103万円以下を目指す）</option>
-            <option value="semi-dependent">配偶者特別控除（103万〜201万円の範囲）</option>
+            <option value="dependent">配偶者控除の対象（給与収入136万円以下・令和8年分）</option>
+            <option value="semi-dependent">配偶者特別控除の範囲（給与収入136万〜207万円未満）</option>
             <option value="independent">扶養外（配偶者控除対象外）</option>
           </select>
         </div>
@@ -385,7 +385,7 @@
         <dt>Q. 入力データは外部に送信されますか？</dt>
         <dd>A. 送信しません。すべてブラウザ内で計算が完結します。</dd>
         <dt>Q. 扶養の壁とは何ですか？</dt>
-        <dd>A. 配偶者の給与が一定額を超えると、配偶者控除が受けられなくなる制度です。103万円の壁（配偶者控除）と130万円の壁（社会保険）が主な目安です。</dd>
+        <dd>A. 配偶者の給与が一定額を超えると、控除や社会保険の扱いが変わる境目のことです。令和8年分は、配偶者控除が給与収入136万円まで（以前は103万円）、配偶者特別控除が満額なのは169万円まで・207万円未満まで、社会保険の扶養は130万円未満が目安です。</dd>
         <dt>Q. 計算結果の正確性は？</dt>
         <dd>A. 簡易計算なので、実際の税金・保険料は給与明細や税務署でご確認ください。</dd>
       </dl>
@@ -400,7 +400,8 @@
     <p style="text-align:center;margin:2rem 0 0.5rem;font-size:0.82rem;"><a href="https://docs.google.com/forms/d/e/1FAIpQLSe3_2Hr02GBpDgTRbP4DmqkRAB_1Expe84k-YKV6KQyNvNAfQ/viewform?usp=publish-editor" target="_blank" rel="noopener" style="color:#bbb;">改善案・不具合報告はこちら</a></p>
   </div>
 
-  <script>
+  <script src="../tax-rules.js"></script>
+<script>
     function loadSample(caseNum) {
       if (caseNum === 1) {
         document.getElementById('current-wage').value = 1200;
@@ -445,49 +446,59 @@
       const monthlyIncrease = newMonthly - currentMonthly;
       const annualIncrease = monthlyIncrease * 12;
 
-      let taxRate = 0;
-      let socialRate = 0;
+      // 令和8年分（2026年）の制度で、現在と新しい働き方の手取りをそれぞれ概算する
+      const L = NekoTax.limits(2026);
+      const SOCIAL_RATE = 0.098; // 社会保険料の概算率（健康保険＋厚生年金の本人負担を丸めた目安）
+      function takeHomeYear(annual) {
+        const social = (dependents === 'independent' || annual >= 1300000) ? annual * SOCIAL_RATE : 0;
+        const sal = NekoTax.salaryIncome(annual, 2026);
+        const it = NekoTax.incomeTax(Math.max(0, sal - NekoTax.basicDeduction(sal, 2026) - social));
+        const incomeTax = it.tax * 1.021; // 復興特別所得税2.1%込み
+        // 住民税：基礎控除は最高43万円のまま。単身・扶養なしの非課税ライン（給与119万円・令和9年度）以下はかからない目安
+        const resTax = annual <= 1190000 ? 0 : Math.floor(Math.max(0, sal - NekoTax.resBasicDeduction(sal) - social) * 0.10);
+        return { social: social, tax: incomeTax + resTax, net: annual - social - incomeTax - resTax };
+      }
+      const curY = takeHomeYear(currentMonthly * 12);
+      const newY = takeHomeYear(newMonthly * 12);
+      const newAnnual = newMonthly * 12;
+
       let warningMsg = '';
       let color = 'ok';
-
       if (dependents === 'dependent') {
-        if (newMonthly > 103000) {
-          taxRate = 0.15;
-          socialRate = 0.098;
-          warningMsg = '<strong>⚠ 103万円の壁を超えます</strong>。配偶者控除が受けられなくなり、手取りが減る可能性があります。';
+        if (newAnnual > L.spouseSpecialRev - 1) {
+          warningMsg = '<strong>⚠ 207万円（令和8年分）以上です</strong>。配偶者特別控除がなくなります。';
           color = 'ng';
-        } else {
-          taxRate = 0.02;
-          socialRate = 0;
-          warningMsg = '配偶者控除の範囲内で、税負担が最小限に抑えられます。';
-          color = 'ok';
-        }
-      } else if (dependents === 'semi-dependent') {
-        if (newMonthly > 201000) {
-          taxRate = 0.15;
-          socialRate = 0.098;
-          warningMsg = '<strong>⚠ 201万円の壁を超えます</strong>。配偶者特別控除の対象外になります。';
-          color = 'ng';
-        } else if (newMonthly > 130000) {
-          taxRate = 0.10;
-          socialRate = 0.098;
-          warningMsg = '130万円の壁付近です。健康保険・年金料の扶養状況を確認しましょう。';
+        } else if (newAnnual > 1690000) {
+          warningMsg = '<strong>⚠ 169万円を超えます</strong>。配偶者特別控除が満額（38万円）から段階的に減り、世帯の税が増えます。';
+          color = 'warn';
+        } else if (newAnnual > L.depRev) {
+          warningMsg = '給与が136万円（令和8年分）を超えるので配偶者控除ではなく配偶者特別控除の扱いです。169万円までは控除額は38万円のままです。';
+          color = 'warn';
+        } else if (newAnnual >= 1300000) {
+          warningMsg = '<strong>⚠ 130万円以上です</strong>。配偶者の社会保険の扶養から外れる目安で、保険料の負担が始まります。';
           color = 'warn';
         } else {
-          taxRate = 0.05;
-          socialRate = 0;
-          warningMsg = '配偶者特別控除の範囲内。税負担は比較的低めです。';
-          color = 'ok';
+          warningMsg = '配偶者控除の範囲内（給与収入136万円以下）で、税負担が小さい目安です。';
+        }
+      } else if (dependents === 'semi-dependent') {
+        if (newAnnual > L.spouseSpecialRev - 1) {
+          warningMsg = '<strong>⚠ 207万円（令和8年分）以上です</strong>。配偶者特別控除の対象外になります。';
+          color = 'ng';
+        } else if (newAnnual > 1690000) {
+          warningMsg = '<strong>⚠ 169万円を超えます</strong>。配偶者特別控除が満額（38万円）から段階的に減ります。';
+          color = 'warn';
+        } else if (newAnnual >= 1300000) {
+          warningMsg = '<strong>⚠ 130万円以上です</strong>。配偶者の社会保険の扶養から外れる目安で、保険料の負担が始まります。';
+          color = 'warn';
+        } else {
+          warningMsg = '配偶者特別控除（満額38万円）の範囲内。税負担は比較的低めです。';
         }
       } else {
-        taxRate = 0.15;
-        socialRate = 0.098;
         warningMsg = '扶養外での就業。税金・社会保険料が発生しますが、自分自身の年金・医療保険が整備されます。';
-        color = 'ok';
       }
 
-      const currentTakeHome = currentMonthly * (1 - taxRate - socialRate);
-      const newTakeHome = newMonthly * (1 - taxRate - socialRate);
+      const currentTakeHome = curY.net / 12;
+      const newTakeHome = newY.net / 12;
       const takeHomeIncrease = newTakeHome - currentTakeHome;
       const takeHomeAnnual = takeHomeIncrease * 12;
 

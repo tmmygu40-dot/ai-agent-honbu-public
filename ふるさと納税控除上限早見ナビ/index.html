@@ -180,7 +180,7 @@
   <header class="app-header">
     <h1>ふるさと納税控除上限早見ナビ</h1>
 <!-- np-law-note -->
-<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ ご注意：このツールは、税金・社会保険の数値（基礎控除・給与所得控除・いわゆる「年収の壁」など）を目安として計算しています。2025年分以降は制度改正があり、実際の金額と異なる場合があります。大切な判断の前に、国税庁などの公式情報で最新の数値をご確認ください。</p>
+<p class="np-law-note" style="max-width:960px;margin:0.6rem 0 1rem;padding:0.6rem 0.9rem;background:#fff8e6;border:1px solid #f5a623;border-radius:10px;font-size:0.85rem;line-height:1.7;color:#7a4a00;">⚠️ 令和8年分（2026年中の収入。寄付は令和9年度の住民税から控除）の制度で計算しています。所得税の基礎控除は104万円（合計所得489万円以下）、給与所得控除の最低は74万円。住民税の基礎控除は別で最高43万円のままです。調整控除や各種控除は省いた概算です。出典：国税庁 タックスアンサー No.1199・No.1410・No.2260、総務省 令和8年度税制改正（個人住民税）、総務省ふるさと納税ポータルの計算式。</p>
     <p class="subtitle">※2026年度料率の目安。世帯年収と家族構成だけで控除上限の目安をサッと確認。最新情報は公式情報をご確認ください</p>
     <p class="lead-desc" style="font-size:0.86rem;color:var(--text);margin-top:0.5rem;line-height:1.5;">選択や入力するだけで結果をすぐ確認できるツールです。無料・登録不要・スマホ対応。</p>
   </header>
@@ -202,7 +202,7 @@
         <option value="dual_hs_uni">共働き＋子2人（高校生＋大学生）</option>
         <option value="couple_hs_uni">夫婦＋子2人（高校生＋大学生）</option>
       </select>
-      <p class="hint">配偶者控除は配偶者の年収が103万円以下の場合に適用</p>
+      <p class="hint">配偶者控除は配偶者の給与収入が136万円以下（令和8年分）の場合に適用</p>
     </div>
   </div>
 
@@ -244,16 +244,11 @@
 
   <a class="back-link" href="../index.html">← アプリ一覧に戻る</a>
 
-  <script>
-  // ── 給与所得控除（令和2年改正後） ──
+  <script src="../tax-rules.js"></script>
+<script>
+  // ── 給与所得控除（令和8年分。tax-rules.js の共通データ） ──
   function kyuyoShotokuKojo(income) {
-    // income: 円
-    if (income <= 1625000) return 550000;
-    if (income <= 1800000) return Math.floor(income * 0.4) - 100000;
-    if (income <= 3600000) return Math.floor(income * 0.3) + 80000;
-    if (income <= 6600000) return Math.floor(income * 0.2) + 440000;
-    if (income <= 8500000) return Math.floor(income * 0.1) + 1100000;
-    return 1950000;
+    return NekoTax.salaryDeduction(income, 2026);
   }
 
   // 所得税率（速算表）課税所得→ {rate, deduction}
@@ -294,8 +289,7 @@
 
     // 給与所得
     var kojo = kyuyoShotokuKojo(income);
-    var kyuyoShotoku = income - kojo;
-    if (kyuyoShotoku < 0) kyuyoShotoku = 0;
+    var kyuyoShotoku = NekoTax.salaryIncome(income, 2026);
 
     // 社会保険料控除（概算：年収の15%）
     var shaho = Math.round(income * 0.15);
@@ -304,8 +298,8 @@
     var spouseIT = fd.spouse ? 380000 : 0;
     var spouseRT = fd.spouse ? 330000 : 0;
 
-    // 所得税：基礎控除48万 + 社会保険料 + 配偶者控除 + 扶養控除
-    var kisoIT = 480000;
+    // 所得税：令和8年分の基礎控除（合計所得489万円以下は104万円） + 社会保険料 + 配偶者控除 + 扶養控除
+    var kisoIT = NekoTax.basicDeduction(kyuyoShotoku, 2026);
     var totalIT = kisoIT + shaho + spouseIT + fd.dep_it;
     var taxableIT = Math.max(0, kyuyoShotoku - totalIT);
     // 1000円未満切捨て
@@ -313,8 +307,8 @@
 
     var rateInfo = shotokuzeiRate(taxableIT);
 
-    // 住民税：基礎控除43万 + 社会保険料 + 配偶者控除33万 + 扶養控除（住民税）
-    var kisoRT = 430000;
+    // 住民税：基礎控除（住民税は最高43万円のまま） + 社会保険料 + 配偶者控除33万 + 扶養控除（住民税）
+    var kisoRT = NekoTax.resBasicDeduction(kyuyoShotoku);
     var totalRT = kisoRT + shaho + spouseRT + fd.dep_rt;
     var taxableRT = Math.max(0, kyuyoShotoku - totalRT);
     taxableRT = Math.floor(taxableRT / 1000) * 1000;
