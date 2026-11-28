@@ -16,7 +16,7 @@ MARK_END = '<!-- np-toolfirst:end -->'
 CONTROLS = {'input', 'select', 'textarea', 'canvas', 'button'}
 EXPL_CLASSES = {'howto-card', 'usecase-card', 'desc4-card', 'desc4-block', 'desc4-section', 'desc-card', 'desc-section', 'explain-card', 'feature-card',
                 'info-card', 'nekopoke-enrich', 'intro', 'about-card', 'description-card'}
-BOTTOM_ANCHORS = {'faq-card', 'desc4-card', 'desc4-block', 'disclaimer-card', 'source-note', 'back-link', 'np-law-note', 'law-note'}
+BOTTOM_ANCHORS = {'np-usage', 'faq-card', 'desc4-card', 'desc4-block', 'disclaimer-card', 'source-note', 'back-link', 'np-law-note', 'law-note'}
 # 説明ブロックの位置に依存しそうなJS（先頭の .card を拾う・コンテナの子を番号で拾う等）だけを除外する。
 # 入力欄まわりの nextElementSibling / .children[ / li:nth-child などは、動かすブロックとは無関係なので除外しない。
 RISKY_JS = re.compile(r'''querySelector(All)?\(\s*['"]\.card['"]\s*\)|querySelectorAll?\(\s*['"]\.card:|\.(card|howto-card|usecase-card|lead-desc)[\w\s>.\-]*:(nth|first|last)-|(container|wrapper|wrap|main|document\.body|body)\s*\.(children|firstElementChild|lastElementChild)|\.container\s*>\s*:(nth|first)''')
@@ -98,6 +98,17 @@ def analyze(src, page_dir):
     if 'skip' in L: return L
     c, kids, i0, i1, first = L['c'], L['kids'], L['i0'], L['i1'], L['first']
     pre = kids[i0 + 1:i1]
+    # h1 が見出し用ラッパー（.header-section 等）に入っていて、説明がそのラッパー内の h1 の後ろにある場合も対象にする
+    inner_pre = []
+    x = None
+    for n in c.iter():
+        if n.kind == 'el' and n.tag == 'h1' and n.start < first.start: x = n; break
+    while x is not None and x.parent is not None and x.parent is not c:
+        par = x.parent
+        sib = [k for k in par.children if k.kind == 'el']
+        inner_pre += [k for k in sib[sib.index(x) + 1:] if k.start < first.start and not any(y is first for y in k.iter())]
+        x = par
+    pre = inner_pre + pre
     js = script_texts(src, page_dir)
     risky = bool(RISKY_JS.search(js))
     has_subtitle = any('subtitle' in k.cls() for k in pre)
@@ -158,7 +169,7 @@ def analyze(src, page_dir):
     for it in plan:
         k = it[1]
         s, e = k.start, k.end
-        sib = c.children
+        sib = k.parent.children
         j = sib.index(k)
         if j > 0 and sib[j - 1].kind == 'comment' and re.search(r'start', src[sib[j - 1].start:sib[j - 1].end]) and j + 1 < len(sib) and sib[j + 1].kind == 'comment' and re.search(r'end', src[sib[j + 1].start:sib[j + 1].end]):
             s = sib[j - 1].start; e = sib[j + 1].end
