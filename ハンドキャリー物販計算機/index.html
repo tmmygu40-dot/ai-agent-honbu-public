@@ -195,11 +195,14 @@
       <input type="file" id="import-file" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0">
       <button type="button" class="btn small" id="persist-btn">🔒 消さない設定を申請</button>
     </div>
-    <details class="mt" id="paste-details"><summary style="cursor:pointer;font-size:0.85rem;font-weight:700;min-height:44px;display:flex;align-items:center;">前のアプリのデータを貼り付けて取り込む</summary>
-      <p class="hint">以前の旧バージョン（Grokキャンバス版）などから書き出したデータ（JSONの文章）を、ここに貼り付けて「貼り付けたデータを取り込む」を押してください。ファイルで受け取った場合は、上の「バックアップを取り込む」からも読み込めます。</p>
-      <textarea id="paste-area" rows="5" spellcheck="false" placeholder='{"v":1,"items":[ … ]} のようなデータを貼り付け' style="width:100%;margin-top:0.4rem;padding:0.6rem;font-size:16px;border:1.5px solid var(--border);border-radius:9px;background:var(--bg);font-family:monospace;"></textarea>
-      <div class="btnrow mt"><button type="button" class="btn small" id="paste-btn">貼り付けたデータを取り込む</button></div>
-    </details>
+    <div class="mt" id="paste-details" style="border:2px solid var(--accent);border-radius:12px;padding:0.8rem 0.8rem 0.9rem;background:var(--accent-light);">
+      <p style="font-size:0.95rem;font-weight:800;margin-bottom:0.3rem;">📦 前のアプリから引っ越す</p>
+      <ol class="hint" style="margin:0 0 0.5rem 1.2rem;font-size:0.8rem;line-height:1.7;"><li>前のアプリ（Grokキャンバス版）で「書き出す」を押し、出てきた文字を<b>すべてコピー</b>します。</li><li>下の枠に<b>貼り付け</b>ます（長くても大丈夫です）。</li><li>「貼り付けたデータを取り込む」を押します。写真もいっしょに移ります。</li></ol>
+      <textarea id="paste-area" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="ここに貼り付け（{&quot;source&quot;:&quot;hakobiya-canvas&quot;, … }）" style="width:100%;padding:0.6rem;font-size:16px;border:1.5px solid var(--border);border-radius:9px;background:#fff;font-family:monospace;"></textarea>
+      <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.8rem;margin-top:0.5rem;min-height:36px;"><input type="checkbox" id="merge-mode" style="width:20px;height:20px;"> 今のデータは消さずに、追加で取り込む</label>
+      <div class="btnrow mt"><button type="button" class="btn primary small" id="paste-btn">貼り付けたデータを取り込む</button></div>
+      <p class="hint">ファイル（hakobiya-export-日付.json）で受け取った場合は、上の「📂 バックアップを取り込む」からも読み込めます。</p>
+    </div>
     <p class="msg" id="backup-msg" role="status"></p>
     <div class="note">📱 iPhoneのSafariは、長い間開いていないサイトの保存データを自動で消すことがあります。<b>ホーム画面に追加して使う</b>・<b>ときどきバックアップを書き出す</b>のどちらか（できれば両方）をおすすめします。書き出したファイルは、写真もすべて含まれます。</div>
   </div>
@@ -812,6 +815,7 @@
   //          (2) old canvas state {v:1, items:[...], settings, sort, scope} (+ optional "photos": {id: dataURL} or item.photo dataURL)
   //          (3) a raw localStorage dump {"hakobiya-calc-v1": "<json string>" | {...}, "hakobiya-calc-v1-photo-<id>": "data:image/..."}
   function normalizeImport(data) {
+    if (data && typeof data === 'object' && data.source === 'hakobiya-canvas' && data.storage && typeof data.storage === 'object') data = data.storage;
     if (data && typeof data === 'object' && !Array.isArray(data) && !Array.isArray(data.items)) {
       var inner = data[LS_OLD];
       if (typeof inner === 'string') { try { inner = JSON.parse(inner); } catch (e) { inner = null; } }
@@ -829,28 +833,48 @@
       var it = st.items[i]; if (!it || !raw) return;
       var rec = null, p = raw.photo;
       if (p && typeof p === 'object' && typeof p.data === 'string') { try { rec = { mime: p.mime || 'image/jpeg', buf: b64ToBuf(p.data) }; } catch (e) { rec = null; } }
-      else if (typeof p === 'string' && p.indexOf('data:image/') === 0) rec = dataUrlToRec(p);
-      if (!rec && data.photos && typeof data.photos[it.id] === 'string' && data.photos[it.id].indexOf('data:image/') === 0) rec = dataUrlToRec(data.photos[it.id]);
+      else if (typeof p === 'string' && p.indexOf('data:image/') === 0) { rec = dataUrlToRec(p); if (rec) rec.legacy = true; }
+      if (!rec && data.photos && typeof data.photos[it.id] === 'string' && data.photos[it.id].indexOf('data:image/') === 0) rec = dataUrlToRec(data.photos[it.id]), rec && (rec.legacy = true);
       if (rec) { recs[it.id] = rec; it.hasPhoto = true; n++; } else it.hasPhoto = false;
     });
     return { st: st, photos: recs };
+  }
+  function resizeLegacy(rec) {
+    if (!rec.legacy) return Promise.resolve(rec);
+    return resizePhoto(new Blob([rec.buf], { type: rec.mime })).catch(function () { return rec; });
   }
   function importText(text) {
     var m = $('backup-msg');
     var data;
     text = String(text || '').replace(/^\uFEFF/, '').trim();
     if (!text) { m.className = 'msg ng'; m.textContent = '貼り付ける欄が空です。'; return; }
-    try { data = JSON.parse(text); } catch (e) { m.className = 'msg ng'; m.textContent = 'データの形式が正しくありません（JSONとして読めませんでした）。'; return; }
+    try { data = JSON.parse(text); } catch (e) { m.className = 'msg ng'; m.textContent = 'データの形式が正しくありません（JSONとして読めませんでした）。前のアプリの「書き出す」で出た文字を、最初から最後まで貼り付けてください。'; return; }
     var r = normalizeImport(data);
     if (!r) { m.className = 'msg ng'; m.textContent = 'このデータには商品が見つかりませんでした。'; return; }
     var st = r.st, newPhotos = r.photos;
-    if (!window.confirm('今のデータ（' + state.items.length + '件）を、取り込むデータの ' + st.items.length + ' 件で置き換えます。よろしいですか？')) { m.className = 'msg'; m.textContent = '取り込みをやめました。'; return; }
-    Object.keys(photos).slice().forEach(clearPhotoMem);
-    state.items = st.items; state.settings = st.settings; state.sort = st.sort; state.scope = st.scope;
-    var jobs = [];
-    Object.keys(newPhotos).forEach(function (id) { setPhotoMem(id, newPhotos[id]); jobs.push(savePhoto(id, newPhotos[id]).catch(function () {})); });
-    Promise.all(jobs).then(pruneOrphanPhotos).then(function () { renderAll(); return saveNow(); }).then(function () {
-      m.className = 'msg ok'; m.textContent = '取り込みました（' + state.items.length + '件、写真 ' + Object.keys(newPhotos).length + '枚）。';
+    var merge = !!($('merge-mode') && $('merge-mode').checked);
+    var q = merge ? '今のデータ（' + state.items.length + '件）に、取り込むデータの ' + st.items.length + ' 件を追加します（今のデータは消えません）。よろしいですか？'
+                  : '今のデータ（' + state.items.length + '件）を、取り込むデータの ' + st.items.length + ' 件で置き換えます。よろしいですか？';
+    if (!window.confirm(q)) { m.className = 'msg'; m.textContent = '取り込みをやめました。'; return; }
+    m.className = 'msg'; m.textContent = '取り込み中…（写真を縮小しています）';
+    var ids = Object.keys(newPhotos);
+    Promise.all(ids.map(function (id) { return resizeLegacy(newPhotos[id]).then(function (rec) { newPhotos[id] = rec; }); })).then(function () {
+      if (merge) {
+        var have = {}; state.items.forEach(function (x) { have[x.id] = true; });
+        st.items.forEach(function (it) {
+          if (have[it.id]) { var old = it.id, nid = newId(); if (newPhotos[old]) { newPhotos[nid] = newPhotos[old]; delete newPhotos[old]; } it.id = nid; }
+          have[it.id] = true; it.isExample = false;
+        });
+        state.items = state.items.filter(function (x) { return !x.isExample; }).concat(st.items);
+      } else {
+        Object.keys(photos).slice().forEach(clearPhotoMem);
+        state.items = st.items; state.settings = st.settings; state.sort = st.sort; state.scope = st.scope;
+      }
+      var jobs = [];
+      Object.keys(newPhotos).forEach(function (id) { setPhotoMem(id, newPhotos[id]); jobs.push(savePhoto(id, newPhotos[id]).catch(function () {})); });
+      return Promise.all(jobs);
+    }).then(pruneOrphanPhotos).then(function () { renderAll(); return saveNow(); }).then(function () {
+      m.className = 'msg ok'; m.textContent = '取り込みました（' + st.items.length + '件、写真 ' + Object.keys(newPhotos).length + '枚）。' + (merge ? '今のデータに追加しました。' : '');
       var pa = $('paste-area'); if (pa) pa.value = '';
     });
   }
