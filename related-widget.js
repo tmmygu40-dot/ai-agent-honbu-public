@@ -135,8 +135,43 @@
     anchor.parentNode.insertBefore(box, anchor);
   }
 
+  // ---- パンくず (トップ › ジャンル › このアプリ) ----
+  // 生成: genre-index/NNN.json (related-index と同じ分割ルール。値は大ジャンルのコード)
+  var GENRES = {"car": "車・カーライフ", "diy": "DIY・リフォーム", "fun": "趣味・エンタメ", "health": "生活・健康", "local": "地域・おでかけ", "memo": "記録・メモ", "money": "お金・計算", "music": "音楽・イベント", "nature": "自然・栽培", "safety": "防災・生活防衛", "study": "学習・資格", "work": "仕事・実務"};
+  function renderCrumb(current){
+    if(document.getElementById('np-breadcrumb')) return;
+    var id = ('00' + shardOf(current)).slice(-3);
+    fetch(BASE + 'genre-index/' + id + '.json').then(function(r){
+      if(!r.ok) throw new Error('genre');
+      return r.json();
+    }).then(function(map){
+      var g = map[current];
+      var h1 = document.querySelector('h1');
+      if(!g || !GENRES[g] || !h1 || document.getElementById('np-breadcrumb')) return;
+      var nav = document.createElement('nav');
+      nav.id = 'np-breadcrumb';
+      nav.className = 'no-print';
+      nav.setAttribute('aria-label', 'パンくずリスト');
+      nav.style.cssText = 'font-size:0.8rem;color:#999;margin:0 0 0.6rem;line-height:1.6;';
+      var sep = function(){ var s = document.createElement('span'); s.textContent = ' \u203a '; return s; };
+      var mk = function(href, label){
+        var a = document.createElement('a'); a.href = href; a.textContent = label;
+        a.style.cssText = 'color:#a06000;text-decoration:none;'; return a;
+      };
+      nav.appendChild(mk(BASE, 'トップ'));
+      nav.appendChild(sep());
+      nav.appendChild(mk(BASE + 'category/' + g + '/', GENRES[g]));
+      nav.appendChild(sep());
+      var cur = document.createElement('span');
+      cur.textContent = h1.textContent.trim();
+      nav.appendChild(cur);
+      h1.parentNode.insertBefore(nav, h1);
+    }).catch(function(){});
+  }
+
   var current = getCurrentAppName();
   if(!current) return;
+  renderCrumb(current);
   fetchIndexed(current).then(function(items){
     if(items) return items;
     return fetchAppList().then(function(apps){ return pickRelated(apps, current, 3); });
