@@ -79,7 +79,9 @@ function restoreSettings() {
   const s = data.settings || {};
 
   if (s.limitPreset) {
-    document.getElementById('limitPreset').value = s.limitPreset;
+    const sel = document.getElementById('limitPreset');
+    sel.value = s.limitPreset;
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0; // 以前の選択肢（103万円など）が保存されていた場合は先頭に戻す
     toggleCustomLimit();
   }
   if (s.customLimit) document.getElementById('customLimit').value = s.customLimit;
