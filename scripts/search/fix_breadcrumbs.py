@@ -10,6 +10,32 @@ import argparse, json, re, sys
 from pathlib import Path
 from urllib.parse import quote
 
+def real_head_end(t):
+    """本物の </head> の位置（無ければ -1）。「<!-- AdSense 必須…（</head> の直前、…） -->」のような
+    コメントの中に書かれた「</head>」は飛ばす（grok-fix-16: ここに挿入してタグがコメント内に入る事故の防止）"""
+    low = t.lower(); i = 0
+    while True:
+        j = low.find('</head>', i)
+        if j < 0: return -1
+        c = t.rfind('<!--', 0, j)
+        if c < 0: return j
+        e = t.find('-->', c + 4)
+        if 0 <= e < j: return j          # 直前のコメントは j より前で閉じている → 本物
+        if e < 0: return -1               # 閉じないコメントの中
+        i = e + 3                         # コメントの後ろから探し直す
+
+SHARDS = 128
+N_NEW = 4            # 作り直すリストの件数
+N_MIN = 3            # これ未満は必ず補充
+MAX_INDEG = 12       # 1アプリが入ってよいリスト数の目安（足りなければ段階的に緩める）
+JUNK_SHARE = 3       # 同一リストが何アプリで共有されていたら「使い回し」とみなすか
+MIN_SIM_CROSS = 0.18 # 別ジャンルから選ぶときの最低類似度（ジャンル分けが粗い/ずれているアプリ用）
+MIN_SIM = 0.04       # 新しく選ぶ候補の最低類似度
+BIG_L2 = 40          # これより大きいサブジャンルは「同じサブジャンル」だけでは既存リンクを残さない（雑多な受け皿のため）
+SIM_KEEP = 0.06      # 既存リンクを残す最低類似度（同一サブジャンルなら不問）
+STOP_TITLE = ['アプリ', 'ツール', 'メモ', 'チェッカー', 'ジェネレーター', 'シミュレーター', '診断', '記録', '計算', 'チェック', '管理', '一覧', '作成', 'テンプレ', '判定', '早見', '試算']
+BOILER = re.compile(r'(無料|登録不要|ブラウザ|スマホ|パソコン|入力するだけ|すぐに|簡単|ワンタップ|カンタン|アプリ|ツール)')
+
 SCRIPT_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 def parse_ld(raw):
@@ -90,8 +116,9 @@ def apply_one(src, slug, l1, l1_label):
         if crumbs:
             hits.append((m, crumbs, data))
     if not hits:
-        if re.search(r'</head>', src, re.I):
-            return re.sub(r'</head>', block + '\n</head>', src, count=1, flags=re.I), 'inserted'
+        i = real_head_end(src)
+        if i >= 0:
+            return src[:i] + block + '\n' + src[i:], 'inserted'
         return src, 'nohead'
     # 単独の BreadcrumbList スクリプトだけを置き換え。他の型と同居しているブロックは触らない
     replaced = 0

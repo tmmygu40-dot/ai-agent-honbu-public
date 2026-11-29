@@ -46,7 +46,7 @@ def page_info(R, d):
     ti = html.unescape((re.search(r'<title>([^<]*)', t) or [0, ''])[1]).strip()
     m = re.search(r'<h1[^>]*>(.*?)</h1>', t, re.S)
     h1 = re.sub(r'<[^>]+>', '', m.group(1)).strip() if m else ''
-    b = re.sub(r'<head>.*?</head>', '', t, flags=re.S)
+    b = re.sub(r'<head>.*?</head>', '', re.sub(r'<!--.*?-->', '', t, flags=re.S), flags=re.S)   # コメント内の「</head>」で切らない（grok-fix-16）
     b = re.sub(r'<script.*?</script>|<style.*?</style>|<!--.*?-->', '', b, flags=re.S)
     b = re.sub(r'\s+', '', html.unescape(re.sub(r'<[^>]+>', ' ', b)))
     return ti, h1, b

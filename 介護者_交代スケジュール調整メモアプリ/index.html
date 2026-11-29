@@ -216,7 +216,7 @@ function setRecords(records) {
 }
 function escHtml(str) {
   if (!str) return '';
-  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 function formatDate(dateStr) {
   if (!dateStr) return '-';
@@ -237,41 +237,41 @@ function buildHtml(records) {
   html += '</div>';
   html += '<div style="overflow-x:auto">';
   html += '<table class="schedule-table"><thead><tr>';
+  html += '<th>担当日</th><th>担当者</th><th>時間</th><th>役割</th><th>引き継ぎ事項</th><th></th>';
+  html += '</tr></thead><tbody>';
   sorted.forEach(function(r) {
     html += '<tr>';
-  html += '</tr></thead><tbody>';
     html += '<td style="white-space:nowrap">' + formatDate(r.date) + '</td>';
     html += '<td><strong>' + escHtml(r.name) + '</strong></td>';
-  html += '<th>担当日</th><th>担当者</th><th>時間</th><th>役割</th><th>引き継ぎ事項</th><th></th>';
     html += '<td style="white-space:nowrap">' + escHtml(r.start||'--') + '〜' + escHtml(r.end||'--') + '</td>';
     html += '<td><span class="role-tag">' + escHtml(r.role) + '</span></td>';
-    html += '<td><button type="button" class="btn-delete" onclick="deleteRecord(\'' + r.id + '\')">削除</button></td>';
-  });
     html += '<td>' + (r.note ? escHtml(r.note).replace(/\n/g,'<br>') : '<span style="color:#bbb">なし</span>') + '</td>';
+    html += '<td><button type="button" class="btn-delete" onclick="deleteRecord(\'' + r.id + '\')">削除</button></td>';
     html += '</tr>';
+  });
   html += '</tbody></table></div>';
+  html += '<div class="action-row">';
+  html += '<button type="button" class="btn-copy" onclick="copySchedule()" aria-label="シフト一覧をコピー">シフト一覧をコピー</button>';
   html += '<button type="button" class="btn-clear" onclick="clearAll()">全件削除</button>';
   html += '</div>';
-  html += '<div class="action-row">';
   return html;
 }
-  html += '<button type="button" class="btn-copy" onclick="copySchedule()" aria-label="シフト一覧をコピー">シフト一覧をコピー</button>';
 function saveRecord() {
-
   var name = document.getElementById('caregiverName').value.trim();
   var date = document.getElementById('shiftDate').value;
   var start = document.getElementById('startTime').value;
   var end = document.getElementById('endTime').value;
   var role = document.getElementById('careRole').value;
+  var note = document.getElementById('handoverNote').value.trim();
 
   if (!name) { alert('担当者名を入力してください。'); document.getElementById('caregiverName').focus(); return; }
   if (!date) { alert('担当日を選択してください。'); document.getElementById('shiftDate').focus(); return; }
 
   var records = getRecords();
   records.push({ id: Date.now().toString(), name: name, date: date, start: start, end: end, role: role, note: note });
-  document.getElementById('caregiverName').value = '';
   setRecords(records);
 
+  document.getElementById('caregiverName').value = '';
   document.getElementById('handoverNote').value = '';
 
   document.getElementById('result').innerHTML = buildHtml(records);
@@ -279,15 +279,12 @@ function saveRecord() {
 }
 function deleteRecord(id) {
   if (!confirm('この記録を削除しますか？')) return;
-
   var records = getRecords().filter(function(r){ return r.id !== id; });
   setRecords(records);
   document.getElementById('result').innerHTML = buildHtml(records);
   if (records.length === 0) { document.getElementById('readresult').style.display = 'none'; }
 }
 function clearAll() {
-  var note = document.getElementById('handoverNote').value.trim();
-
   if (!confirm('全件削除しますか？この操作は元に戻せません。')) return;
   setRecords([]);
   document.getElementById('result').innerHTML = buildHtml([]);
@@ -303,25 +300,25 @@ function copySchedule() {
     text += '■ ' + formatDate(r.date) + '\n';
     text += '担当者: ' + r.name + '\n';
     text += '時間: ' + (r.start||'--') + '〜' + (r.end||'--') + '\n';
-  text += '---\n※本メモはあくまで目安です。詳細はケアマネジャー・医師にご確認ください。';
-
+    text += '役割: ' + r.role + '\n';
     if (r.note) text += '引き継ぎ: ' + r.note + '\n';
     text += '\n';
   });
+  text += '---\n※本メモはあくまで目安です。詳細はケアマネジャー・医師にご確認ください。';
+  var btn = document.querySelector('.btn-copy');
+  function done() {
+    if (btn) { var orig = btn.textContent; btn.textContent = 'コピーしました！'; setTimeout(function(){ btn.textContent = orig; }, 2000); }
+  }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    text += '役割: ' + r.role + '\n';
-    navigator.clipboard.writeText(text).then(function() {
-    });
+    navigator.clipboard.writeText(text).then(done);
   } else {
-      if (btn) { var orig = btn.textContent; btn.textContent = 'コピーしました！'; setTimeout(function(){ btn.textContent = orig; }, 2000); }
     var ta = document.createElement('textarea');
     ta.value = text;
     document.body.appendChild(ta);
-      var btn = document.querySelector('.btn-copy');
     ta.select();
     document.execCommand('copy');
     document.body.removeChild(ta);
-    alert('コピーしました。');
+    done();
   }
 }
 
@@ -344,19 +341,20 @@ function loadSample(n) {
   } else if (n === 3) {
     document.getElementById('caregiverName').value = '田中 花子（長女）';
     document.getElementById('shiftDate').value = today;
+    document.getElementById('startTime').value = '09:00';
     document.getElementById('endTime').value = '19:00';
     document.getElementById('careRole').value = '日中ケア';
-    document.getElementById('startTime').value = '09:00';
-  }
     document.getElementById('handoverNote').value = '兄から交代。朝・昼食介助。午後2時に整形外科の予約あり（車送迎必要）。帰宅後に処方薬を薬局で受け取り予定。';
-
+  }
 }
-  document.getElementById('shiftDate').value = new Date().toISOString().split('T')[0];
+
 window.addEventListener('DOMContentLoaded', function() {
-  document.getElementById('result').innerHTML = buildHtml(records);
+  document.getElementById('shiftDate').value = new Date().toISOString().split('T')[0];
   var records = getRecords();
+  document.getElementById('result').innerHTML = buildHtml(records);
   if (records.length > 0) { document.getElementById('readresult').style.display = ''; }
 });
+</script>
 <!-- np-footer:start -->
 <footer class="np-footer" style="max-width:720px;margin:2rem auto 1rem;padding:1rem 12px;border-top:1px solid rgba(128,128,128,.25);text-align:center;font-size:.82rem;line-height:2;opacity:.8;"><nav aria-label="サイト情報"><a href="/about.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">運営者情報</a><a href="/contact.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">お問い合わせ</a><a href="/privacy.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">プライバシーポリシー</a><a href="/terms.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">利用規約</a><a href="/tools.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">アプリ一覧</a></nav></footer>
 <!-- np-footer:end -->

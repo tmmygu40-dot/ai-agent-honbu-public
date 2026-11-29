@@ -17,6 +17,20 @@ steps
 import argparse, html, json, re, subprocess, sys, urllib.parse
 from pathlib import Path
 
+def real_head_end(t):
+    """本物の </head> の位置（無ければ -1）。「<!-- AdSense 必須…（</head> の直前、…） -->」のような
+    コメントの中に書かれた「</head>」は飛ばす（grok-fix-16: ここに挿入してタグがコメント内に入る事故の防止）"""
+    low = t.lower(); i = 0
+    while True:
+        j = low.find('</head>', i)
+        if j < 0: return -1
+        c = t.rfind('<!--', 0, j)
+        if c < 0: return j
+        e = t.find('-->', c + 4)
+        if 0 <= e < j: return j          # 直前のコメントは j より前で閉じている → 本物
+        if e < 0: return -1               # 閉じないコメントの中
+        i = e + 3                         # コメントの後ろから探し直す
+
 ADS_RX = re.compile(r'[ \t]*<script\b[^>]*pagead2\.googlesyndication\.com[^>]*>\s*</script>[ \t]*\r?\n?', re.S)
 ROBOTS_RX = re.compile(r'<meta\s+name=["\']robots["\'][^>]*>', re.I)
 GC_TAG = ('<script data-goatcounter="https://tmmygu40.goatcounter.com/count"\n'
@@ -63,7 +77,7 @@ def add_dup_link(t, keeper_slug, keeper_title):
 
 def add_gc(t):
     if 'gc.zgo.at' in t or is_stub(t): return t
-    i = t.find('</head>')
+    i = real_head_end(t)
     if i < 0: return t
     return t[:i] + GC_TAG + t[i:]
 
