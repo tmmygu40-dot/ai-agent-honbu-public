@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'growth_records';
+const STORAGE_KEY = 'growth_records__子ども成長記録アプリ';
 let records = [];
 let activeType = 'height';
 
