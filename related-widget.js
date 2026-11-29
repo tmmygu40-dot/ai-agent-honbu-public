@@ -106,6 +106,7 @@
   }
 
   function render(items){
+    if(document.getElementById('related-apps')) return; // 静的な関連アプリ欄があるページでは二重表示しない
     if(!items.length) return;
     var anchors = document.querySelectorAll('.back-link');
     var anchor = anchors[anchors.length - 1];
