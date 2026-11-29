@@ -7,6 +7,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import meta as M
 from fix_breadcrumbs import SCRIPT_RE, walk_crumbs, parse_ld
 
+def real_head_end(t):
+    """本物の </head> の位置（無ければ -1）。「<!-- AdSense 必須…（</head> の直前、…） -->」のような
+    コメントの中に書かれた「</head>」は飛ばす（grok-fix-16: ここに挿入してタグがコメント内に入る事故の防止）"""
+    low = t.lower(); i = 0
+    while True:
+        j = low.find('</head>', i)
+        if j < 0: return -1
+        c = t.rfind('<!--', 0, j)
+        if c < 0: return j
+        e = t.find('-->', c + 4)
+        if 0 <= e < j: return j          # 直前のコメントは j より前で閉じている → 本物
+        if e < 0: return -1               # 閉じないコメントの中
+        i = e + 3                         # コメントの後ろから探し直す
+
 R = Path(sys.argv[1] if len(sys.argv)>1 else '.').resolve()
 BASE = sys.argv[2] if len(sys.argv)>2 else 'aa08badf3'
 apps = json.loads((R/'app-category-index.json').read_text(encoding='utf-8'))['apps']
@@ -18,7 +32,7 @@ def git_show(path):
     return subprocess.check_output(['git','-C',str(R),'show',f'{BASE}:{path}'], text=True)
 
 def body_of(src):
-    i = src.lower().find('</head>')
+    i = real_head_end(src)
     return src[i+7:] if i>=0 else src
 
 # homepage

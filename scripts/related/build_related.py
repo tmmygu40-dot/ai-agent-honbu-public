@@ -16,12 +16,26 @@
      中身のしっかりしたページを少し優遇。1アプリが多くのリストに入りすぎないよう被リンク上限を設ける。
   4. noindex のアプリは 絶対に リンク先にしない。
 入力:  app-category-index.json / related-index/*.json / 各 <アプリ>/index.html の title・meta description
-出力:  related-index/NNN.json （ウィジェットが実際に読むもの）, related-apps-data.json（参照用）,
+出力:  related-index/NNN.json （ウィジェットが実際に読むもの。各件は [フォルダ名, 表示名]。表示名＝ページの h1）, related-apps-data.json（参照用・あれば）,
        --report-dir にレポート類
 関連ウィジェット(related-widget.js)の読み方は変えない（shard_of は UTF-16 の31進ハッシュ mod 128）。
 """
 import argparse, collections, csv, html, json, math, os, re, sys, unicodedata
 from pathlib import Path
+
+def real_head_end(t):
+    """本物の </head> の位置（無ければ -1）。「<!-- AdSense 必須…（</head> の直前、…） -->」のような
+    コメントの中に書かれた「</head>」は飛ばす（grok-fix-16: ここに挿入してタグがコメント内に入る事故の防止）"""
+    low = t.lower(); i = 0
+    while True:
+        j = low.find('</head>', i)
+        if j < 0: return -1
+        c = t.rfind('<!--', 0, j)
+        if c < 0: return j
+        e = t.find('-->', c + 4)
+        if 0 <= e < j: return j          # 直前のコメントは j より前で閉じている → 本物
+        if e < 0: return -1               # 閉じないコメントの中
+        i = e + 3                         # コメントの後ろから探し直す
 
 SHARDS = 128
 N_NEW = 4            # 作り直すリストの件数
@@ -50,7 +64,8 @@ def grams(s):
 
 def read_page(p):
     t = p.read_text(encoding='utf-8', errors='replace')
-    head = t[:t.find('</head>')] if '</head>' in t else t[:8000]
+    e = real_head_end(t)
+    head = t[:e] if e >= 0 else t[:8000]
     noindex = any(re.search(r'robots', m, re.I) and re.search(r'noindex', m, re.I) for m in re.findall(r'<meta\b[^>]*>', head, re.I))
     m = re.search(r'<meta\b[^>]*name=["\']description["\'][^>]*content=["\']([^"\']*)', head, re.I) or re.search(r'<meta\b[^>]*content=["\']([^"\']*)["\'][^>]*name=["\']description["\']', head, re.I)
     desc = html.unescape(m.group(1)) if m else ''
@@ -61,6 +76,30 @@ def read_page(p):
 def fo(x):
     return x[0] if isinstance(x, list) else x
 
+_NAME_CACHE = {}
+def display_name(t):
+    """関連アプリ欄に出す名前: ページの h1（先頭の絵文字と「｜」以降を除く）→ <title> → フォルダ名（grok-fix-16）"""
+    if t in _NAME_CACHE: return _NAME_CACHE[t]
+    n = ''
+    p = R / t / 'index.html'
+    if p.is_file():
+        h = re.sub(r'<!--.*?-->', '', p.read_text(encoding='utf-8', errors='replace'), flags=re.S)
+        m = re.search(r'<h1[^>]*>(.*?)</h1>', h, re.S)
+        if m:
+            n = html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip()
+            n = re.sub(r'^[^\w\u3040-\u30ff\u4e00-\u9fff（(「]+', '', n).strip()
+            n = re.sub(r'\s+', ' ', re.split(r'\s*｜\s*', n)[0]).strip()
+        if not n:
+            m = re.search(r'<title>(.*?)</title>', h, re.S)
+            if m: n = html.unescape(m.group(1)).split('｜')[0].split('|')[0].strip()
+    _NAME_CACHE[t] = n or t
+    return _NAME_CACHE[t]
+
+def named(x):
+    """related-index の1件を [フォルダ名, 表示名] に（表示名がフォルダ名と同じならフォルダ名の文字列のまま）"""
+    t = fo(x); n = display_name(t)
+    return [t, n] if n != t else t
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', default='.')
@@ -68,6 +107,7 @@ def main():
     ap.add_argument('--report-dir', default=None)
     ap.add_argument('--max-indeg', type=int, default=MAX_INDEG)
     a = ap.parse_args()
+    global R
     R = Path(a.repo).resolve()
     cat = json.load(open(R / 'app-category-index.json', encoding='utf-8'))['apps']
     meta = {}
@@ -238,6 +278,7 @@ def main():
     if not a.apply:
         print('(ドライラン。--apply で書き込み)'); return 1 if bad else 0
     for i, mp in new_index.items():
+        mp = {k: [named(x) for x in v] for k, v in mp.items()}   # 表示名つきで書く（grok-fix-16）
         (R / 'related-index' / f'{i:03d}.json').write_text(json.dumps(mp, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     # related-apps-data.json（参照用）: 作り直したアプリの related_apps だけ更新
     rp = R / 'related-apps-data.json'
