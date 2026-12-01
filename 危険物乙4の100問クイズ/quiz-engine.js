@@ -261,9 +261,23 @@
       D.mocks.push({ d: today(), n: J.total, c: J.ok, pass: J.pass, sec: Math.round(S.timeTotal - S.timeLeft) });
       if (D.mocks.length > 10) D.mocks = D.mocks.slice(-10);
     }
-    var done = { mode: S.mode, label: S.label, all: all, J: J, timeUp: timeUp };
+    var done = { mode: S.mode, label: S.label, all: all, J: J, timeUp: timeUp, n: S.ids.length };
+    lastDone = done;
     D.session = null; save();
     renderResult(done);
+  }
+
+  // nk-fix25-again: 結果画面の「もう一度やる」。同じモードで問題を選び直す（fix-25）
+  var lastDone = null;
+  function again() {
+    var R = lastDone;
+    if (!R) return renderHome();
+    if (R.mode === 'daily') return startSession('daily', shuffle(dailyIds().slice()), '毎日10問');
+    if (R.mode === 'practice') return startSession('practice', shuffle(Q.map(function (q) { return q.id; })), '全問練習');
+    if (R.mode === 'wrong') { var w = shuffle(D.wrong.slice()); return w.length ? startSession('wrong', w, '苦手やり直し') : startSession('daily', dailyIds(), '毎日10問'); }
+    if (R.mode === 'field') { var ids = shuffle(idsOfField(R.label)); return ids.length ? startSession('field', ids, R.label) : renderHome(); }
+    if (R.mode === 'mock') return startSession('mock', mockIds(R.n), '模試' + R.n + '問');
+    renderHome();
   }
 
   function renderResult(R) {
@@ -282,7 +296,8 @@
     var text = '【' + C.name + ' 100問】' + R.label + 'で' + J.total + '問中' + J.ok + '問正解（' + pct(J.ok, J.total) + '％）でした！ #ネコポケ #' + C.hashtag;
     var url = 'https://x.com/intent/tweet?text=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(C.url);
     h += '<a class="np-btn np-btn-x" href="' + esc(url) + '" target="_blank" rel="noopener">𝕏 結果をポストする</a>';
-    h += '<button class="np-btn np-btn-main" data-act="home">メニューにもどる</button></div>';
+    h += '<div class="nk25-retry"><button class="np-btn np-btn-main" data-act="again">🔄 もう一度やる</button>';
+    h += '<button class="np-btn" data-act="home">メニューへ</button></div></div>';
     var wrongs = R.all.filter(function (a) { return !a.ok; });
     if (wrongs.length) {
       h += '<h3 class="np-h3">間違えた問題の見直し（' + wrongs.length + '問）</h3>';
@@ -313,6 +328,7 @@
     else if (act === 'quit') { save(); renderHome(); }
     else if (act === 'finish') { if (window.confirm('ここで終了して採点しますか？（答えていない問題は不正解になります）')) finishSession(false); }
     else if (act === 'home') renderHome();
+    else if (act === 'again') again();
     else if (act === 'reset') {
       if (window.confirm('この資格の記録（正解数・苦手リスト・連続日数・模試の記録・途中の問題）をすべて消します。元に戻せません。よろしいですか？')) {
         try { window.localStorage.removeItem(KEY); } catch (e) { }

@@ -217,6 +217,98 @@ function calc() {
   document.getElementById('readresult').style.display = '';
 }
 </script>
+<script>/* nk-fix25-retry: 結果のあとに「もう一度やる」「メニューへ」を出す（fix-25） */
+(function(){
+var C={};
+var W=window,D=document;
+function q(s){try{return D.querySelector(s);}catch(e){return null;}}
+function vis(e){return !!(e&&e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden");}
+var CH="header,footer,nav,.np-footer,.np-mini-head,.nekopoke-enrich,[data-np-about],.nk25-retry,.np-related,#np-related,.fav-widget,.share-widget,.related-widget";
+function chrome(n){return !!(n.closest&&n.closest(CH));}
+var NK=W.NK25=W.NK25||{};
+NK.shuffle=function(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;};
+NK.last={};
+(C.track||["loadSample"]).forEach(function(n){var f=W[n];if(typeof f!=="function")return;var g=function(){NK.last[n]=[].slice.call(arguments);return f.apply(this,arguments);};try{W[n]=g;}catch(e){}});
+if(C.ls&&!C.retry){C.retry=function(){var a=NK.last.loadSample;if(a&&typeof W.loadSample==="function")W.loadSample.apply(W,a);};if(!C.menu)C.menu=function(){};}
+var R,root,RH,RV,RC,RS,S=[],V=[],ready=false,busy=false,hid=false;
+function prim(x){return x===null||x===undefined||/^(number|string|boolean)$/.test(typeof x);}
+function flat(v){if(prim(v))return true;if(Array.isArray(v))return v.length<=500&&v.every(prim);if(v&&typeof v==="object"&&Object.getPrototypeOf(v)===Object.prototype){var k=Object.keys(v);return k.length<=100&&k.every(function(x){return prim(v[x]);});}return false;}
+function cp(v){return Array.isArray(v)?v.slice():(v&&typeof v==="object")?Object.assign({},v):v;}
+var INT=/<(input|select|textarea|button|a\s|canvas|iframe|video|audio)|onclick=/i;
+function txt(e){var c=e.cloneNode(true);[].forEach.call(c.querySelectorAll(".nk25-retry,script,style"),function(x){x.remove();});return (c.textContent||"").replace(/\s+/g," ").trim();}
+function html(e){var c=e.cloneNode(true);[].forEach.call(c.querySelectorAll(".nk25-retry"),function(x){x.remove();});return c.innerHTML;}
+function snap(){
+  R=q(C.sel||"#result");if(!R)return;
+  var h1=[].filter.call(D.querySelectorAll("h1"),function(h){return !chrome(h);})[0];
+  root=(C.root&&q(C.root))||(h1&&h1.parentElement&&h1.parentElement.contains(R)&&h1.parentElement!==D.body?h1.parentElement:null)||D.body;
+  RH=html(R);RV=vis(R);RC=R.className;RS=R.getAttribute("style");
+  [].forEach.call(root.querySelectorAll("[id]"),function(e){
+    if(e===R||chrome(e)||/^(SCRIPT|STYLE|TEMPLATE)$/.test(e.tagName))return;
+    var leaf=!e.querySelector("[id]"),h=e.innerHTML;
+    S.push({e:e,d:e.style.display,c:typeof e.className==="string"?e.className:null,h:(leaf&&h.length<20000&&!INT.test(h))?h:null,dis:("disabled" in e)?e.disabled:null});
+  });
+  (C.vars||[]).forEach(function(n){try{var g=new Function("return "+n),v=g();if(!flat(v))return;V.push({g:g,s:new Function("v",n+"=v"),v:cp(v)});}catch(e){}});
+  ready=true;check();
+}
+function controls(){return [].filter.call(root.querySelectorAll("input,select,textarea"),function(e){return !chrome(e);});}
+function resetControls(){
+  controls().forEach(function(e){
+    var t=(e.type||"").toLowerCase();
+    if(t==="radio"||t==="checkbox"){if(e.checked!==e.defaultChecked){e.checked=e.defaultChecked;}}
+    else if(e.tagName==="SELECT"){var any=false;[].forEach.call(e.options,function(o){o.selected=o.defaultSelected;if(o.defaultSelected)any=true;});if(!any&&e.options.length&&!e.multiple)e.selectedIndex=0;}
+    else if(!/^(hidden|button|submit|reset|file|image)$/.test(t)){e.value=e.defaultValue;}
+    try{e.dispatchEvent(new Event("change",{bubbles:true}));}catch(x){}
+  });
+}
+function restore(){
+  if(!ready)return;
+  var b=R.querySelector(".nk25-retry");if(b)b.remove();
+  V.forEach(function(x){try{if(flat(x.g()))x.s(cp(x.v));}catch(e){}});
+  S.forEach(function(s){var e=s.e;if(!e.isConnected)return;if(s.h!==null&&e.innerHTML!==s.h&&!INT.test(e.innerHTML))e.innerHTML=s.h;if(s.c!==null&&e.className!==s.c)e.className=s.c;if(e.style.display!==s.d)e.style.display=s.d;if(s.dis!==null&&e.disabled!==s.dis)e.disabled=s.dis;});
+  if(!C.noreset)resetControls();
+  if(C.force||(!INT.test(RH)&&!/\sid=/.test(RH))){var cur=html(R);if(cur!==RH&&(C.force||!INT.test(cur)))R.innerHTML=RH;}
+  R.className=RC;if(RS===null)R.removeAttribute("style");else R.setAttribute("style",RS);
+  if(!RV){R.style.display="none";hid=true;}
+}
+function unhide(){if(!hid)return;hid=false;if(R.style.display==="none"&&!(RS&&/display\s*:\s*none/i.test(RS)))R.style.removeProperty("display");}
+function isDone(){
+  if(!vis(R))return false;
+  if(C.done){try{return !!C.done(R);}catch(e){return false;}}
+  if(RV&&html(R)===RH)return false;
+  var t=txt(R);if(t.length<2)return false;
+  if(/エラー|選んでください|選択してください|入力してください|答えてください|回答してください|すべての質問|未回答|まだ回答/.test(t.slice(0,90)))return false;
+  if(t.length<100&&/表示されます|押してください|押すと|学習中|ここに|選ぶと|回答後|答えると|終えたら|読み込|進めてください/.test(t))return false;
+  return true;
+}
+function bar(){
+  var d=D.createElement("div");d.className="nk25-retry";d.setAttribute("role","group");d.setAttribute("aria-label","もう一度やる");
+  d.innerHTML='<button type="button" class="nk25-btn nk25-again">🔄 もう一度やる</button><button type="button" class="nk25-btn nk25-menu">メニューへ</button>';
+  d.querySelector(".nk25-again").addEventListener("click",function(ev){ev.preventDefault();ev.stopPropagation();go(C.retry,C.focus,false);});
+  d.querySelector(".nk25-menu").addEventListener("click",function(ev){ev.preventDefault();ev.stopPropagation();go(C.menu||C.retry,C.top,true);});
+  return d;
+}
+function firstQ(){var c=controls().filter(vis)[0];if(c)return c.closest(".question,.q-item,.quiz-question,.q-block,fieldset,li,.form-group")||c;var b=[].filter.call(root.querySelectorAll("button"),function(x){return vis(x)&&!chrome(x);})[0];return b||R;}
+function go(fn,sel,top){
+  busy=true;
+  try{restore();if(fn)fn();}catch(e){if(W.console)console.error("nk25",e);}
+  busy=false;setTimeout(check,30);
+  setTimeout(function(){var t=(sel&&q(sel))||(top?(([].filter.call(D.querySelectorAll("h1"),function(h){return !chrome(h);})[0])||root):firstQ());try{t.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},60);
+}
+function check(){
+  if(!ready||busy)return;
+  if(hid&&html(R)!==RH)unhide();
+  var has=R.querySelector(".nk25-retry"),d=isDone();
+  if(d&&!has)R.appendChild(bar());else if(!d&&has)has.remove();
+  else if(d&&has&&has!==R.lastElementChild)R.appendChild(has);
+}
+var st=D.createElement("style");
+st.textContent=".nk25-retry{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:center;margin:1.1rem 0 .3rem;width:100%;flex-basis:100%}.nk25-btn{min-height:46px;padding:.6rem 1.3rem;border-radius:999px;font-size:1rem;font-weight:700;line-height:1.2;cursor:pointer;border:2px solid #e8913a;background:#fff;color:#8a4a12;font-family:inherit}.nk25-again{background:#e8913a;color:#fff}.nk25-btn:focus-visible{outline:3px solid #1c6fb8;outline-offset:2px}@media print{.nk25-retry{display:none!important}}";
+(D.head||D.documentElement).appendChild(st);
+var tm=0;function later(){if(tm)return;tm=setTimeout(function(){tm=0;check();},40);}
+function boot(){snap();if(!R)return;new MutationObserver(later).observe(R,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["style","class"]});D.addEventListener("click",function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest("button,input[type=submit],input[type=button],[onclick]");if(t&&!t.closest(".nk25-retry")&&!chrome(t))unhide();setTimeout(check,80);setTimeout(check,700);},true);D.addEventListener("submit",unhide,true);D.addEventListener("change",later,true);}
+if(D.readyState==="loading")D.addEventListener("DOMContentLoaded",function(){setTimeout(boot,0);});else setTimeout(boot,0);
+})();
+</script>
 <!-- np-footer:start -->
 <footer class="np-footer" style="max-width:720px;margin:2rem auto 1rem;padding:1rem 12px;border-top:1px solid rgba(128,128,128,.25);text-align:center;font-size:.82rem;line-height:2;opacity:.8;"><nav aria-label="サイト情報"><a href="/about.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">運営者情報</a><a href="/contact.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">お問い合わせ</a><a href="/privacy.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">プライバシーポリシー</a><a href="/terms.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">利用規約</a><a href="/tools.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">アプリ一覧</a></nav></footer>
 <!-- np-footer:end -->
