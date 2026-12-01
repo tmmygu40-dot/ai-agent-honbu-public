@@ -77,6 +77,10 @@
     .msg { font-size: 0.8rem; margin-top: 0.6rem; line-height: 1.6; }
     .msg.ok { color: var(--ok); } .msg.ng { color: var(--ng); } .msg.warn { color: var(--warn); }
     .note { background: var(--warn-bg); border: 1px solid #fde68a; border-radius: 10px; padding: 0.7rem 0.85rem; font-size: 0.78rem; line-height: 1.65; color: #7c4a03; margin-top: 0.8rem; }
+    .note a.heal-jump { color: #9a3412; font-weight: 700; text-decoration: underline; margin-left: 0.4rem; }
+    .item.needs-price-check { outline: 2px solid var(--ng); outline-offset: 4px; border-radius: 10px; }
+    .price-check-badge { display: inline-block; margin: 0.4rem 0 0; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--ng); color: #fff; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; }
+    .res.excluded-price { color: var(--text-sub); }
     .guide { max-width: 640px; width: calc(100% - 1.4rem); margin: 1.4rem auto 0; padding: 0.9rem 1rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; text-align: left; font-size: 0.85rem; line-height: 1.75; }
     .guide h2 { font-size: 0.98rem; font-weight: 800; margin: 1rem 0 0.4rem; }
     .guide h2:first-child { margin-top: 0; }
@@ -129,6 +133,7 @@
 <script async src="/assets/js/analytics.js"></script>
   <!-- nk-fix24-indexed -->
   <!-- nk-fix28-numcap -->
+  <!-- nk-fix28b-review -->
   <!-- AdSense 必須・削除禁止・重複追加禁止（head終了タグの直前、ca-pub-2840085836089282） -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2840085836089282" crossorigin="anonymous"></script>
 </head>
@@ -279,8 +284,9 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function newId() { return 'item-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
-  /* nk-fix28-numcap: 指数表記や大きすぎる数字を合計に入れない */
-  var MAX_PRICE = 100000000; /* 仕入れ単価・旅費・目標利益: 1億円 */
+  /* nk-fix28-numcap / nk-fix28b-review: 仕入れ単価は100万円まで。超えた保存値は上限に置き換えない */
+  var MAX_UNIT_PRICE = 1000000; /* 仕入れ単価: 100万円。これより大きい保存値は確認待ち */
+  var MAX_PRICE = 100000000; /* 旅費・目標利益などの設定 */
   var MAX_QTY = 9999;
   var MAX_WEIGHT = 100000;   /* 表示重量・実測: 100kg 相当 (g/ml) */
   var MAX_PACK_EXTRA = 10000;
@@ -288,7 +294,7 @@
   var MAX_DENSITY = 20;
   var MAX_KG = 1000;
   var MAX_MULT = 1000;
-  var ITEM_LIMITS = { unitPrice: MAX_PRICE, qty: MAX_QTY, labelWeight: MAX_WEIGHT, measuredG: MAX_WEIGHT, packExtraG: MAX_PACK_EXTRA, packPercent: MAX_PACK_PCT, density: MAX_DENSITY };
+  var ITEM_LIMITS = { unitPrice: MAX_UNIT_PRICE, qty: MAX_QTY, labelWeight: MAX_WEIGHT, measuredG: MAX_WEIGHT, packExtraG: MAX_PACK_EXTRA, packPercent: MAX_PACK_PCT, density: MAX_DENSITY };
   var SETTING_LIMITS = { multiplier: MAX_MULT, allowanceKg: MAX_KG, suitcaseKg: MAX_KG, personalKg: MAX_KG, bagLimitKg: MAX_KG, targetProfit: MAX_PRICE, travelCost: MAX_PRICE, rate: MAX_PRICE };
 
   function cleanNumStr(s) {
@@ -361,19 +367,83 @@
     var changed = !!reason;
     return { value: value, n: n, changed: changed, reason: reason };
   }
-  function healMessage() {
-    return '数字が大きすぎたか、指数の形（例: 8e18）だったので、上限に直しました。仕入れ単価は1億円まで、個数は9,999個までです。違う場合は数字を直すか、その商品の「削除」を使ってください。';
+  /* 仕入れ単価: 100万円より大きい・指数・非プレーンな数値は「確認待ち」。上限へは置き換えない */
+  /* "1500." や ".5" のような入力途中の小数は、数としての大きさだけで判断する */
+  function loosePlainUnit(raw) {
+    var t = cleanNumStr(raw);
+    if (!/^\+?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null;
+    var n = Number(t.replace(/^\+/, '').replace(/\.$/, ''));
+    return isFinite(n) ? n : null;
   }
-  function showHeal(on) {
+  function isSuspectUnitPrice(raw) {
+    var r = parsePlain(raw);
+    if (r.empty) return false;
+    if (r.ok) return r.n < 0 || r.n > MAX_UNIT_PRICE;
+    var lp = loosePlainUnit(raw);
+    if (lp != null) return lp > MAX_UNIT_PRICE;
+    var loose = looseNumber(raw);
+    if (!loose.ok) return false;
+    return true;
+  }
+  function priceExcluded(it) {
+    return !!(it && (it.priceNeedsCheck || isSuspectUnitPrice(it.unitPrice)));
+  }
+  var priceNote = '';
+  function refuseUnitNote() {
+    return '仕入れ単価は1個あたり0円〜100万円までです。数字をたしかめて、もう一度入れてください。';
+  }
+  function suspectItems() {
+    return (state.items || []).filter(function (it) { return priceExcluded(it); });
+  }
+  function jumpToSuspect(id, ev) {
+    if (ev) ev.preventDefault();
+    var it = findItem(id);
+    if (!it) return;
+    if (state.scope !== 'all' && state.scope !== it.list) {
+      state.scope = it.list;
+      renderSummary();
+    }
+    var card = document.querySelector('[data-card="' + id + '"]');
+    if (card) {
+      card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      var inp = card.querySelector('input[data-f="unitPrice"]');
+      if (inp) { try { inp.focus({ preventScroll: true }); } catch (err) { inp.focus(); } }
+    }
+  }
+  function refreshHealNote(extra) {
+    if (extra !== undefined) priceNote = extra || '';
     var el = $('heal-msg');
     if (!el) return;
-    if (on) { el.style.display = 'block'; el.textContent = healMessage(); }
-    else { el.style.display = 'none'; el.textContent = ''; }
+    var xs = suspectItems();
+    if (xs.length) {
+      el.style.display = 'block';
+      el.innerHTML = (priceNote ? esc(priceNote) + '<br>' : '') +
+        '値段をたしかめてほしい商品が' + xs.length + '件あります（合計には入れていません）。<a class="heal-jump" href="#card-' + encodeURIComponent(xs[0].id) + '" data-jump="' + esc(xs[0].id) + '">その商品を見る</a>';
+      return;
+    }
+    priceNote = '';
+    el.style.display = 'none';
+    el.innerHTML = '';
+  }
+  function showHeal(on) {
+    if (on === false && !suspectItems().length) refreshHealNote('');
+    else refreshHealNote();
+  }
+  function quarantineUnitPrice(it) {
+    if (!it) return false;
+    var already = !!it.priceNeedsCheck && String(it.unitPrice == null ? '' : it.unitPrice) === '';
+    if (!it.priceNeedsCheck && !isSuspectUnitPrice(it.unitPrice)) return false;
+    it.unitPrice = '';
+    it.priceNeedsCheck = true;
+    return !already;
   }
   function sanitizeItem(it) {
     var changed = false, f, r, max;
+    if (quarantineUnitPrice(it)) changed = true;
+    else if (!parsePlain(it.unitPrice).ok && loosePlainUnit(it.unitPrice) != null) { it.unitPrice = formatStored(loosePlainUnit(it.unitPrice)); changed = true; }
     for (f in ITEM_LIMITS) {
       if (!Object.prototype.hasOwnProperty.call(ITEM_LIMITS, f)) continue;
+      if (f === 'unitPrice') continue;
       max = ITEM_LIMITS[f];
       r = sanitizeRaw(it[f], max, 0);
       if (r.changed) { it[f] = r.value; changed = true; }
@@ -395,7 +465,7 @@
 
   /* ---------- items ---------- */
   function blank() {
-    return { id: newId(), name: '', unitPrice: '', qty: '1', labelWeight: '', unit: 'g', density: '1', packPreset: 'none', packPercent: '0', packExtraG: '0', useMeasured: false, measuredG: '', isExample: false, hasPhoto: false, list: 'shopping' };
+    return { id: newId(), name: '', unitPrice: '', qty: '1', labelWeight: '', unit: 'g', density: '1', packPreset: 'none', packPercent: '0', packExtraG: '0', useMeasured: false, measuredG: '', isExample: false, hasPhoto: false, list: 'shopping', priceNeedsCheck: false };
   }
   function ex(id, name, price, qty, w, unit, preset, pct, list) {
     var o = blank(); o.id = id; o.name = name; o.unitPrice = price; o.qty = qty; o.labelWeight = w; o.unit = unit; o.packPreset = preset; o.packPercent = pct; o.isExample = true; o.list = list; return o;
@@ -404,9 +474,9 @@
     return [
       ex('ex1', '例: 美容液 30ml', '2800', '8', '30', 'ml', 'cosmetic_box', '25', 'shopping'),
       ex('ex2', '例: サプリメント 120粒', '1980', '10', '90', 'g', 'supplement', '15', 'shopping'),
-      ex('ex3', '例: 風邪薬（箱）', '680', '20', '45', 'g', 'cosmetic_box', '25', 'shopping'),
-      ex('ex4', '例: 袋入りお菓子', '150', '30', '80', 'g', 'snack_bag', '5', 'shopping'),
-      ex('ex5', '例: トレーディングカード 1箱', '400', '15', '22', 'g', 'card', '8', 'purchased')
+      ex('ex3', '例: 風邪薬（箱）', '1680', '20', '45', 'g', 'cosmetic_box', '25', 'shopping'),
+      ex('ex4', '例: 袋入りお菓子', '1200', '30', '80', 'g', 'snack_bag', '5', 'shopping'),
+      ex('ex5', '例: トレーディングカード 1箱', '1500', '15', '22', 'g', 'card', '8', 'purchased')
     ];
   }
   function presetOK(id) { return PRESETS.some(function (p) { return p.id === id; }); }
@@ -427,6 +497,7 @@
     o.isExample = !!r.isExample;
     o.hasPhoto = !!r.hasPhoto;
     o.list = r.list === 'purchased' ? 'purchased' : 'shopping';
+    o.priceNeedsCheck = !!r.priceNeedsCheck;
     return o;
   }
   function coerceSettings(s) {
@@ -454,12 +525,13 @@
       ? clamp(num(item.measuredG), 0, MAX_WEIGHT)
       : labelG * (1 + clamp(num(item.packPercent), 0, MAX_PACK_PCT) / 100) + clamp(num(item.packExtraG), 0, MAX_PACK_EXTRA);
     var totalG = perUnitG * qty;
-    var unitPrice = clamp(num(item.unitPrice), 0, MAX_PRICE);
-    var cost = yenInt(unitPrice * qty);
-    var buyback = yenInt(cost * clamp(multiplier, 0, MAX_MULT));
-    var profit = yenInt(buyback - cost);
+    var excluded = priceExcluded(item);
+    var unitPrice = excluded ? 0 : clamp(num(item.unitPrice), 0, MAX_UNIT_PRICE);
+    var cost = excluded ? 0 : yenInt(unitPrice * qty);
+    var buyback = excluded ? 0 : yenInt(cost * clamp(multiplier, 0, MAX_MULT));
+    var profit = excluded ? 0 : yenInt(buyback - cost);
     var perKg = totalG > 0 ? profit / (totalG / 1000) : 0;
-    return { item: item, perUnitG: perUnitG, totalG: totalG, cost: cost, buyback: buyback, profit: profit, profitPerKg: perKg, usedMeasured: usedMeasured };
+    return { item: item, perUnitG: perUnitG, totalG: totalG, cost: cost, buyback: buyback, profit: profit, profitPerKg: perKg, usedMeasured: usedMeasured, priceExcluded: excluded };
   }
   function effLabel(perKg, totalG) {
     if (totalG <= 0) return { t: '重量を入力', c: 'na' };
@@ -467,7 +539,7 @@
     if (perKg >= 5000) return { t: '効率がいい', c: 'good' };
     return { t: '効率が低い', c: 'mid' };
   }
-  window.hakobiyaCalc = { computeRow: computeRow, num: num, parsePlain: parsePlain, sanitizeRaw: sanitizeRaw, sanitizeItem: sanitizeItem, yen: yen, yenInt: yenInt, MAX_PRICE: MAX_PRICE, MAX_QTY: MAX_QTY };
+  window.hakobiyaCalc = { computeRow: computeRow, num: num, parsePlain: parsePlain, sanitizeRaw: sanitizeRaw, sanitizeItem: sanitizeItem, isSuspectUnitPrice: isSuspectUnitPrice, priceExcluded: priceExcluded, yen: yen, yenInt: yenInt, MAX_PRICE: MAX_PRICE, MAX_UNIT_PRICE: MAX_UNIT_PRICE, MAX_QTY: MAX_QTY };
 
   function settingsNums() {
     var s = state.settings;
@@ -683,6 +755,10 @@
   }
   function resultHtml(r) {
     var it = r.item, e = effLabel(r.profitPerKg, r.totalG);
+    if (r.priceExcluded) {
+      return '1個 ' + fmtW(r.perUnitG) + ' ／ 合計 <b>' + fmtW(r.totalG) + '</b>' + (r.usedMeasured ? '（実測）' : '（目安）') +
+        '<br>仕入れと買取は、値段を入れ直すまで合計に含めていません。';
+    }
     return '1個 ' + fmtW(r.perUnitG) + ' ／ 合計 <b>' + fmtW(r.totalG) + '</b>' + (r.usedMeasured ? '（実測）' : '（目安）') +
       '<br>仕入れ ' + yen(r.cost) + ' ・ 買取 ' + yen(r.buyback) + ' ・ 利益 <b>' + yen(r.profit) + '</b>' +
       '<br><span class="eff ' + e.c + '">1kgあたり利益 ' + (r.totalG > 0 ? yen(r.profitPerKg) : '—') + ' ・ ' + e.t + '</span>';
@@ -690,13 +766,14 @@
   function cardHtml(r) {
     var it = r.item, id = it.id, ph = photos[id];
     var presets = PRESETS.map(function (p) { return '<option value="' + p.id + '"' + (p.id === it.packPreset ? ' selected' : '') + '>' + p.label + '</option>'; }).join('');
-    var h = '<div class="item' + (it.isExample ? ' example' : '') + '" data-card="' + id + '">';
+    var h = '<div class="item' + (it.isExample ? ' example' : '') + (it.priceNeedsCheck ? ' needs-price-check' : '') + '" data-card="' + id + '" id="card-' + esc(id) + '">';
     if (it.isExample) h += '<div class="exlabel">例（サンプルの価格です。消して使ってください）</div>';
     h += '<div class="toprow"><div><label class="photo-box" aria-label="写真を追加">' +
       (ph ? '<img alt="商品の写真" src="' + ph.url + '">' : '📷<br>写真を<br>追加') +
       '<input type="file" accept="image/*" data-id="' + id + '" data-f="photo"></label>' +
       (ph ? '<div class="photo-tools"><button type="button" data-act="photo-del" data-id="' + id + '">写真を消す</button></div>' : '') + '</div>' +
-      '<div class="grow">' + fieldHtml(id, 'name', '商品名', it.name, { mode: 'text', ph: '商品名' }) + '</div></div>';
+      '<div class="grow">' + fieldHtml(id, 'name', '商品名', it.name, { mode: 'text', ph: '商品名' }) +
+      (it.priceNeedsCheck ? '<div class="price-check-badge">値段をたしかめてね</div>' : '') + '</div></div>';
     h += '<div class="grid2 mt">' + fieldHtml(id, 'unitPrice', '仕入れ単価（円）', it.unitPrice, { ph: '0' }) + fieldHtml(id, 'qty', '個数', it.qty, { ph: '1' }) + '</div>';
     h += '<div class="grid2 mt">' + fieldHtml(id, 'labelWeight', '表示重量（' + it.unit + '）', it.labelWeight, { ph: '裏書きの数字' }) +
       '<div class="field"><label for="' + id + '-unit">単位</label><select id="' + id + '-unit" data-id="' + id + '" data-f="unit"><option value="g"' + (it.unit === 'g' ? ' selected' : '') + '>g</option><option value="ml"' + (it.unit === 'ml' ? ' selected' : '') + '>ml（1ml≒1g）</option></select></div></div>';
@@ -721,15 +798,32 @@
     if (pu.length) h += '<div class="listhead">✅ 購入済み（' + pu.length + '件）</div>' + pu.map(cardHtml).join('');
     if (!h) h = '<p class="empty">商品がありません。「商品を追加」から入れてください。</p>';
     box.innerHTML = h;
+    refreshHealNote();
     Array.prototype.forEach.call(document.querySelectorAll('[data-sort]'), function (b) { b.classList.toggle('on', b.getAttribute('data-sort') === state.sort); b.setAttribute('aria-pressed', b.getAttribute('data-sort') === state.sort ? 'true' : 'false'); });
   }
   function updateCard(id) {
     var it = state.items.filter(function (x) { return x.id === id; })[0];
     if (!it) return;
+    var row = computeRow(it, settingsNums().multiplier);
     var el = document.querySelector('[data-res="' + id + '"]');
-    if (el) el.innerHTML = resultHtml(computeRow(it, settingsNums().multiplier));
+    if (el) {
+      el.innerHTML = resultHtml(row);
+      el.classList.toggle('excluded-price', !!row.priceExcluded);
+    }
     var card = document.querySelector('[data-card="' + id + '"]');
-    if (card && !it.isExample) { var l = card.querySelector('.exlabel'); if (l) l.remove(); card.classList.remove('example'); }
+    if (card) {
+      if (!it.isExample) { var l = card.querySelector('.exlabel'); if (l) l.remove(); card.classList.remove('example'); }
+      card.classList.toggle('needs-price-check', !!it.priceNeedsCheck);
+      var badge = card.querySelector('.price-check-badge');
+      var grow = card.querySelector('.grow');
+      if (it.priceNeedsCheck && !badge && grow) {
+        badge = document.createElement('div');
+        badge.className = 'price-check-badge';
+        badge.textContent = '値段をたしかめてね';
+        grow.appendChild(badge);
+      } else if (!it.priceNeedsCheck && badge) badge.remove();
+    }
+    refreshHealNote();
   }
   function renderSummary() {
     var s = settingsNums(), m = s.multiplier;
@@ -800,10 +894,21 @@
     if (t.tagName === 'SELECT') return; // handled in change
     it[f] = t.value; it.isExample = false;
     if (f === 'packPercent') it.packPreset = 'custom';
-    var max = ITEM_LIMITS[f];
-    if (max != null && completeOverOrExp(t.value, max)) {
-      var sr = sanitizeRaw(t.value, max, 0);
-      if (sr.changed) { it[f] = sr.value; t.value = sr.value; showHeal(true); }
+    if (f === 'unitPrice') {
+      /* 入力中は消さない（続けて打った数字が残ってしまうため）。合計から外して案内し、欄を離れたときに空にする */
+      if (isSuspectUnitPrice(t.value) || completeOverOrExp(t.value, MAX_UNIT_PRICE)) {
+        it.priceNeedsCheck = true;
+        refreshHealNote(refuseUnitNote());
+      } else if (parsePlain(t.value).ok || loosePlainUnit(t.value) != null) {
+        it.priceNeedsCheck = false;
+        refreshHealNote('');
+      }
+    } else {
+      var max = ITEM_LIMITS[f];
+      if (max != null && completeOverOrExp(t.value, max)) {
+        var sr = sanitizeRaw(t.value, max, 0);
+        if (sr.changed) { it[f] = sr.value; t.value = sr.value; }
+      }
     }
     updateCard(id); renderSummary(); scheduleSave();
   }
@@ -811,9 +916,23 @@
     var t = e.target, id = t.getAttribute('data-id'), f = t.getAttribute('data-f');
     if (!id || !f || !ITEM_LIMITS[f] || t.tagName === 'SELECT') return;
     var it = findItem(id); if (!it) return;
+    if (f === 'unitPrice') {
+      if (isSuspectUnitPrice(t.value) || completeOverOrExp(t.value, MAX_UNIT_PRICE)) {
+        it.unitPrice = '';
+        it.priceNeedsCheck = true;
+        t.value = '';
+        refreshHealNote(refuseUnitNote());
+        updateCard(id); renderSummary(); scheduleSave();
+      } else if (!parsePlain(t.value).ok && loosePlainUnit(t.value) != null) {
+        it.unitPrice = formatStored(loosePlainUnit(t.value));
+        t.value = it.unitPrice;
+        updateCard(id); renderSummary(); scheduleSave();
+      }
+      return;
+    }
     var sr = sanitizeRaw(t.value, ITEM_LIMITS[f], 0);
     if (sr.reason === 'invalid' && !completeOverOrExp(t.value, ITEM_LIMITS[f])) return;
-    if (sr.changed) { it[f] = sr.value; t.value = sr.value; showHeal(true); updateCard(id); renderSummary(); scheduleSave(); }
+    if (sr.changed) { it[f] = sr.value; t.value = sr.value; updateCard(id); renderSummary(); scheduleSave(); }
   }
   function onListChange(e) {
     var t = e.target, id = t.getAttribute('data-id'), f = t.getAttribute('data-f');
@@ -915,6 +1034,11 @@
     lists.addEventListener('blur', onListBlur, true);
     lists.addEventListener('change', onListChange);
     lists.addEventListener('click', onListClick);
+    var heal = $('heal-msg');
+    if (heal) heal.addEventListener('click', function (ev) {
+      var a = ev.target.closest ? ev.target.closest('[data-jump]') : null;
+      if (a) jumpToSuspect(a.getAttribute('data-jump'), ev);
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-setting]'), function (el) { el.addEventListener('input', onSettingInput); });
     $('add-item').addEventListener('click', addItem);
     $('reset-examples').addEventListener('click', resetExamples);
