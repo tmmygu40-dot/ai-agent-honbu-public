@@ -86,6 +86,9 @@
 </div>
 
 <button type="button" class="btn-calc" onclick="calc()">次回計画を確認</button>
+<style data-np-clear-style="v1">.btn-np-clear{display:block;box-sizing:border-box;width:100%;margin:0.55rem 0 0;padding:0.5rem 1.1rem;font:inherit;font-size:0.92rem;font-weight:600;color:#333;background:#f4f4f4;border:1px solid #c8c8c8;border-radius:8px;cursor:pointer}.btn-np-clear:hover{background:#ececec}</style>
+<button type="button" class="btn-np-clear" data-np-clear="v1" data-np-clear-keys="">入力をクリア</button>
+
 
 <div class="result-card" id="result">
 <div class="result-text">結果が表示されます</div>
@@ -144,6 +147,86 @@ function loadSample(n){const today=new Date();let targetDate=new Date(today);if(
 function calc(){const lastDateStr=document.getElementById('lastDate').value;const hairColor=document.getElementById('hairColor').value;const hairType=document.getElementById('hairType').value;const fadeWeeks=parseInt(document.getElementById('fadeWeeks').value);const fadingLevel=document.getElementById('fadingLevel').value;if(!lastDateStr||!hairColor||!hairType||!fadeWeeks||!fadingLevel){alert('すべての項目を入力してください');return}if(isNaN(fadeWeeks)||fadeWeeks<1){alert('色持ち期間は1以上の数値を入力してください');return}const hairTypeMultiplier={'fine':1.1,'normal':1.0,'thick':0.8};const adjustedWeeks=fadeWeeks*hairTypeMultiplier[hairType];const lastDate=new Date(lastDateStr);const nextDate=new Date(lastDate);const daysToAdd=Math.round(adjustedWeeks*7);nextDate.setDate(nextDate.getDate()+daysToAdd);const colorFadePattern={'dark':'比較的長持ちしやすい色','medium':'標準的な持続期間','light':'退色が目立ちやすい色','high':'最も退色が目立ちやすいハイトーン','ash':'アッシュ系は退色とともに黄ばむことがある'};const careRec={'fine':'ダメージが蓄積しやすいため、月1回のトリートメント推奨','normal':'週1回のヘッドスパで色持ちを延ばせます','thick':'アルカリ性のシャンプーを避け、酸性タイプを選ぶと色が長持ちします'};let recommendLevel='ok';let nextMessage='';if(fadingLevel==='good'){nextMessage='まだ色が入っているため、次回施術は目安日の1〜2週間後が最適です';recommendLevel='ok'}else if(fadingLevel==='mid'){nextMessage='退色が進んでいるため、計算日前後の施術をお勧めします';recommendLevel='warn'}else{nextMessage='かなり抜けているため、早めの施術でツヤと色を復活させましょう';recommendLevel='warn'}const resultHtml=`<div class="result-value ${recommendLevel}">次回施術推奨日：${nextDate.getFullYear()}年${nextDate.getMonth()+1}月${nextDate.getDate()}日（目安）</div><div class="result-detail"><p><strong>色持ち期間の目安（毛質考慮）：</strong>約${Math.round(adjustedWeeks)}週間</p><p><strong>毛質別の特性：</strong>${{'fine':'細毛は色が定着しやすく長持ちしやすい','normal':'普通毛は標準的な色持ち','thick':'太毛は色が定着しにくく短めになる'}[hairType]}</p><p><strong>色別の特徴：</strong>${colorFadePattern[hairColor]}</p><p><strong>推奨ケア：</strong>${careRec[hairType]}</p><p style="margin-top:10px;color:#d9534f;"><strong>${nextMessage}</strong></p></div>`;document.getElementById('result').innerHTML=resultHtml;document.getElementById('result').classList.add('show');document.getElementById('readresult').style.display='block';document.getElementById('readresult').classList.add('show')}
 </script>
 
+<script>
+/* np-clear: 入力と結果を消す */
+(function(){
+  var SKIP={hidden:1,submit:1,button:1,reset:1,image:1,file:1};
+  var WIDGET='#comments-widget,.np-footer,[data-source="comments-widget"],#related-apps,.fav-widget,.share-widget,footer.np-footer,#task-list-container,#checklist-container,#lists,.task-item,.check-item-row,[data-np-list]';
+  var RSEL='#result,#readresult,#detail,#qa-card,#output,#calc-result,#resultBox,#resultArea,#resultCard,.result-card,.readresult-card,.result-box,.result-area';
+  function skip(el){
+    if(!el||!el.closest) return true;
+    if(el.closest(WIDGET)) return true;
+    return !!SKIP[(el.type||'').toLowerCase()];
+  }
+  function scopeRoot(btn){
+    var s=btn && btn.getAttribute('data-np-clear-scope');
+    if(s){ return btn.closest(s) || document.querySelector(s) || document; }
+    return document;
+  }
+  function fields(root){
+    return Array.prototype.filter.call((root||document).querySelectorAll('input,textarea,select,[contenteditable],[contenteditable="true"]'), function(el){ return !skip(el); });
+  }
+  function hideResults(root){
+    Array.prototype.forEach.call((root||document).querySelectorAll(RSEL), function(el){
+      if(el.closest && el.closest(WIDGET)) return;
+      el.style.display='none';
+    });
+  }
+  function clearDrafts(btn){
+    var keys=((btn && btn.getAttribute('data-np-clear-keys'))||'').split(',');
+    for(var i=0;i<keys.length;i++){
+      var k=keys[i].trim();
+      if(!k) continue;
+      try{ localStorage.removeItem(k); }catch(e){}
+      try{ sessionStorage.removeItem(k); }catch(e){}
+    }
+  }
+  function fire(el){
+    try{ el.dispatchEvent(new Event('input',{bubbles:true})); }catch(e){}
+    try{ el.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
+  }
+  function npClearForm(btn){
+    var root=scopeRoot(btn);
+    clearDrafts(btn);
+    fields(root).forEach(function(el){
+      var t=(el.type||'').toLowerCase();
+      if(el.isContentEditable || (el.getAttribute && el.getAttribute('contenteditable'))){ el.textContent=''; el.innerHTML=''; fire(el); return; }
+      if(t==='radio'){ return; }
+      if(t==='checkbox'){ el.checked=false; }
+      else if(el.tagName==='SELECT'){ el.selectedIndex=0; }
+      else { el.value=''; }
+      fire(el);
+    });
+    (function restoreRadios(){
+      var groups={};
+      fields(root).forEach(function(el){
+        if((el.type||'').toLowerCase()!=='radio') return;
+        var n=el.name||'__anon_'+Math.random();
+        (groups[n]=groups[n]||[]).push(el);
+      });
+      Object.keys(groups).forEach(function(n){
+        var g=groups[n], i, def=null;
+        for(i=0;i<g.length;i++){ if(g[i].defaultChecked){ def=g[i]; break; } }
+        if(!def && g[0]) def=g[0];
+        for(i=0;i<g.length;i++){ g[i].checked=(g[i]===def); }
+        if(def) fire(def);
+      });
+    })();
+    hideResults(root);
+  }
+  window.npClearForm=function(){ npClearForm(document.querySelector('[data-np-clear]')); };
+  document.addEventListener('click', function(ev){
+    var b=ev.target && ev.target.closest && ev.target.closest('[data-np-clear]');
+    if(!b) return;
+    if((b.getAttribute('type')||'').toLowerCase()==='reset'){
+      setTimeout(function(){ npClearForm(b); }, 0);
+      return;
+    }
+    ev.preventDefault();
+    npClearForm(b);
+  }, false);
+})();
+</script>
 <!-- np-footer:start -->
 <footer class="np-footer" style="max-width:720px;margin:2rem auto 1rem;padding:1rem 12px;border-top:1px solid rgba(128,128,128,.25);text-align:center;font-size:.82rem;line-height:2;opacity:.8;"><nav aria-label="サイト情報"><a href="/about.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">運営者情報</a><a href="/contact.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">お問い合わせ</a><a href="/privacy.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">プライバシーポリシー</a><a href="/terms.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">利用規約</a><a href="/tools.html" style="color:inherit;text-decoration:underline;margin:0 .5rem;">アプリ一覧</a></nav></footer>
 <!-- np-footer:end -->

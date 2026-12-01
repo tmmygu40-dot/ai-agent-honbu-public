@@ -398,6 +398,7 @@ const App = {
       <label>「少ない」と知らせる数（空なら${this.S.settings.defaultMin}）<input id="f_minStock" type="number" value="${esc(i?.minStock ?? '')}"></label>
       ${!i ? `<h3>最初の在庫（なければ空のまま）</h3><label>数<input id="f_qty" type="number"></label><label>賞味期限<input id="f_expiry" type="date"></label><label>ロット番号<input id="f_lot" placeholder="空なら今日の日付"></label>` : ''}
       <button class="btn wide in" onclick="App.submitItem(${i ? `'${i.id}'` : 'null'})">保存</button>
+      <button type="button" class="btn wide ghost btn-np-clear" data-np-clear="v1" data-np-clear-scope="#sheet">入力をクリア</button>
       ${i ? `<button class="btn wide danger" onclick="App.deleteItem('${i.id}')">この商品を消す</button>` : ''}
       <button class="btn wide ghost" onclick="App.closeSheet()">やめる</button>`);
   },
@@ -428,6 +429,7 @@ const App = {
       <label>賞味期限<input id="in_exp" type="date"></label>
       <label>ロット番号（空なら今日の日付）<input id="in_lot"></label>
       <button class="btn wide in" onclick="App.submitStockIn('${id}')">入荷を記録</button>
+      <button type="button" class="btn wide ghost btn-np-clear" data-np-clear="v1" data-np-clear-scope="#sheet">入力をクリア</button>
       <button class="btn wide ghost" onclick="App.closeSheet()">やめる</button>`);
   },
   step(sel, d) { const e = $(sel); e.value = Math.max(0, num(e.value) + d); },
