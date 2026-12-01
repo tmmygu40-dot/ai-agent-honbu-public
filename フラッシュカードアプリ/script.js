@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'flashcards';
+const STORAGE_KEY = 'flashcards__フラッシュカードアプリ';
 
 let cards = loadCards();
 

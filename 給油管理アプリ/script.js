@@ -1,6 +1,6 @@
 'use strict';
 
-const STORAGE_KEY = 'fuelRecords';
+const STORAGE_KEY = 'fuelRecords__給油管理アプリ';
 
 let records = [];
 

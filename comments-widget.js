@@ -10,7 +10,9 @@
  *
  * 安全方針:
  *   - #result が無いアプリでは何もしない
- *   - 既に .result-comment がある場合は再追加しない
+ *   - 既にこのウィジェットの .result-comment がある場合は再追加しない
+ *   - fix-23: スタイルと検索はこのウィジェットが入れた要素（data-source="comments-widget"）だけにかける。
+ *     アプリ自身の .result-comment（結果の一言コメント）を隠さない・上書きしない
  *   - showResult() を一切触らない（MutationObserver で監視）
  *   - .ok クラス時のみ表示。.warn / .ng では非表示
  *   - グローバル汚染なし（IIFE）、例外は握り潰してアプリ機能を巻き込まない
@@ -290,10 +292,10 @@
     var st = document.createElement('style');
     st.id = 'comments-widget-style';
     st.textContent = ''
-      + '.result-comment{display:none;margin-top:0.7rem;padding-top:0.6rem;'
+      + '.result-comment[data-source="comments-widget"]{display:none;margin-top:0.7rem;padding-top:0.6rem;'
       + 'border-top:1px dashed rgba(0,0,0,0.12);font-size:0.88rem;font-weight:700;'
       + 'color:inherit;opacity:0.85;line-height:1.5;}'
-      + '@media print{.result-comment{display:none !important;}}';
+      + '@media print{.result-comment[data-source="comments-widget"]{display:none !important;}}';
     document.head.appendChild(st);
   }
 
@@ -301,7 +303,7 @@
   // コメント枠を #result の最後の子として挿入（一度だけ）
   // ────────────────────────────────────────────────
   function ensureCommentNode(resultEl) {
-    var existing = resultEl.querySelector('.result-comment');
+    var existing = resultEl.querySelector('.result-comment[data-source="comments-widget"]');
     if (existing) return existing;
     var p = document.createElement('p');
     p.className = 'result-comment';

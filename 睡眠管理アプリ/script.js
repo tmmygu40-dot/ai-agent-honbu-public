@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'sleepRecords';
+const STORAGE_KEY = 'sleepRecords__睡眠管理アプリ';
 
 let records = [];
 
