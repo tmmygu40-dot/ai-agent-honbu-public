@@ -128,6 +128,7 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"トップ","item":{"@id":"https://nekopoke.jp/","name":"トップ"}},{"@type":"ListItem","position":2,"name":"仕事・実務","item":{"@id":"https://nekopoke.jp/category/work/","name":"仕事・実務"}},{"@type":"ListItem","position":3,"name":"ハンドキャリー物販計算機","item":{"@id":"https://nekopoke.jp/%E3%83%8F%E3%83%B3%E3%83%89%E3%82%AD%E3%83%A3%E3%83%AA%E3%83%BC%E7%89%A9%E8%B2%A9%E8%A8%88%E7%AE%97%E6%A9%9F/","name":"ハンドキャリー物販計算機"}}]}</script>
 <script async src="/assets/js/analytics.js"></script>
   <!-- nk-fix24-indexed -->
+  <!-- nk-fix28-numcap -->
   <!-- AdSense 必須・削除禁止・重複追加禁止（head終了タグの直前、ca-pub-2840085836089282） -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2840085836089282" crossorigin="anonymous"></script>
 </head>
@@ -162,6 +163,7 @@
   <div class="card" id="summary-card">
     <p class="card-title"><span>② まとめ（利益と重さ）</span></p>
     <p class="hint" id="cap-avail"></p>
+    <p class="note" id="heal-msg" role="status" style="display:none"></p>
     <div class="seg" role="group" aria-label="集計の対象">
       <button type="button" class="btn small on" data-scope="all" aria-pressed="true">すべて</button>
       <button type="button" class="btn small" data-scope="shopping" aria-pressed="false">買い物リスト</button>
@@ -277,12 +279,117 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function newId() { return 'item-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
-  function num(s) {
-    var t = String(s == null ? '' : s).replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[，,円¥￥\s]/g, '').replace(/[．。]/g, '.');
-    var n = Number(t);
-    return isFinite(n) && t !== '' ? n : 0;
+  /* nk-fix28-numcap: 指数表記や大きすぎる数字を合計に入れない */
+  var MAX_PRICE = 100000000; /* 仕入れ単価・旅費・目標利益: 1億円 */
+  var MAX_QTY = 9999;
+  var MAX_WEIGHT = 100000;   /* 表示重量・実測: 100kg 相当 (g/ml) */
+  var MAX_PACK_EXTRA = 10000;
+  var MAX_PACK_PCT = 500;
+  var MAX_DENSITY = 20;
+  var MAX_KG = 1000;
+  var MAX_MULT = 1000;
+  var ITEM_LIMITS = { unitPrice: MAX_PRICE, qty: MAX_QTY, labelWeight: MAX_WEIGHT, measuredG: MAX_WEIGHT, packExtraG: MAX_PACK_EXTRA, packPercent: MAX_PACK_PCT, density: MAX_DENSITY };
+  var SETTING_LIMITS = { multiplier: MAX_MULT, allowanceKg: MAX_KG, suitcaseKg: MAX_KG, personalKg: MAX_KG, bagLimitKg: MAX_KG, targetProfit: MAX_PRICE, travelCost: MAX_PRICE, rate: MAX_PRICE };
+
+  function cleanNumStr(s) {
+    return String(s == null ? '' : s)
+      .replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[－−]/g, '-')
+      .replace(/[ｅＥ]/g, 'e')
+      .replace(/[，,円¥￥\s]/g, '')
+      .replace(/[．。]/g, '.');
   }
-  function yen(n) { return Math.round(n).toLocaleString('ja-JP') + '円'; }
+  function parsePlain(s) {
+    var t = cleanNumStr(s);
+    if (t === '' || t === '-' || t === '.' || t === '-.') return { empty: true, ok: false, n: 0, t: t };
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return { empty: false, ok: false, n: 0, t: t, bad: true };
+    var n = Number(t);
+    if (!isFinite(n)) return { empty: false, ok: false, n: 0, t: t, bad: true };
+    return { empty: false, ok: true, n: n, t: t };
+  }
+  function num(s) {
+    var r = parsePlain(s);
+    return r.ok ? r.n : 0;
+  }
+  function clamp(n, min, max) {
+    if (!isFinite(n)) return min;
+    if (n < min) return min;
+    if (n > max) return max;
+    return n;
+  }
+  function yenInt(n) {
+    if (!isFinite(n) || n === 0) return 0;
+    if (n > Number.MAX_SAFE_INTEGER) n = Number.MAX_SAFE_INTEGER;
+    if (n < -Number.MAX_SAFE_INTEGER) n = -Number.MAX_SAFE_INTEGER;
+    return Math.round(n);
+  }
+  function yen(n) { return yenInt(n).toLocaleString('ja-JP') + '円'; }
+  function formatStored(n) {
+    if (!isFinite(n)) return '';
+    if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
+    return String(Math.round(n * 1e6) / 1e6);
+  }
+  function looseNumber(raw) {
+    var t = cleanNumStr(raw);
+    if (t === '') return { ok: false, n: 0 };
+    var n = Number(t);
+    return { ok: isFinite(n), n: isFinite(n) ? n : 0, t: t };
+  }
+  /* 完成した指数（8e18）や上限超えはすぐ直す。入力途中の "8." や "8e" は触らない */
+  function completeOverOrExp(raw, max) {
+    var t = cleanNumStr(raw);
+    if (/e[+-]?\d+$/i.test(t)) return true;
+    var r = parsePlain(raw);
+    return !!(r.ok && max != null && r.n > max);
+  }
+  function sanitizeRaw(raw, max, min) {
+    min = min == null ? 0 : min;
+    var orig = String(raw == null ? '' : raw);
+    var r = parsePlain(orig);
+    if (r.empty) return { value: '', n: 0, changed: false, reason: '' };
+    var n, reason = '';
+    if (r.ok) n = r.n;
+    else {
+      var loose = looseNumber(orig);
+      if (!loose.ok) return { value: orig, n: 0, changed: false, reason: 'invalid' };
+      n = loose.n;
+      reason = /e/i.test(loose.t) ? 'exp' : 'invalid';
+    }
+    if (n < min) { n = min; reason = reason || 'cap'; }
+    if (max != null && n > max) { n = max; reason = reason || 'cap'; }
+    var value = formatStored(n);
+    var changed = !!reason;
+    return { value: value, n: n, changed: changed, reason: reason };
+  }
+  function healMessage() {
+    return '数字が大きすぎたか、指数の形（例: 8e18）だったので、上限に直しました。仕入れ単価は1億円まで、個数は9,999個までです。違う場合は数字を直すか、その商品の「削除」を使ってください。';
+  }
+  function showHeal(on) {
+    var el = $('heal-msg');
+    if (!el) return;
+    if (on) { el.style.display = 'block'; el.textContent = healMessage(); }
+    else { el.style.display = 'none'; el.textContent = ''; }
+  }
+  function sanitizeItem(it) {
+    var changed = false, f, r, max;
+    for (f in ITEM_LIMITS) {
+      if (!Object.prototype.hasOwnProperty.call(ITEM_LIMITS, f)) continue;
+      max = ITEM_LIMITS[f];
+      r = sanitizeRaw(it[f], max, 0);
+      if (r.changed) { it[f] = r.value; changed = true; }
+    }
+    return changed;
+  }
+  function sanitizeSettings(s) {
+    var changed = false, k, r, max;
+    for (k in SETTING_LIMITS) {
+      if (!Object.prototype.hasOwnProperty.call(SETTING_LIMITS, k)) continue;
+      max = SETTING_LIMITS[k];
+      r = sanitizeRaw(s[k], max, 0);
+      if (r.changed) { s[k] = r.value; changed = true; }
+    }
+    return changed;
+  }
   function fmtKg(n) { return n.toLocaleString('ja-JP', { maximumFractionDigits: 2, minimumFractionDigits: 0 }) + 'kg'; }
   function fmtW(g) { return g >= 1000 ? fmtKg(g / 1000) : (Math.round(g * 10) / 10).toLocaleString('ja-JP') + ' g'; }
 
@@ -339,15 +446,18 @@
 
   /* ---------- calculation ---------- */
   function computeRow(item, multiplier) {
-    var qty = Math.max(0, num(item.qty));
-    var density = item.unit === 'ml' ? (num(item.density) || 1) : 1;
-    var labelG = num(item.labelWeight) * density;
+    var qty = clamp(num(item.qty), 0, MAX_QTY);
+    var density = item.unit === 'ml' ? (clamp(num(item.density) || 1, 0, MAX_DENSITY) || 1) : 1;
+    var labelG = clamp(num(item.labelWeight), 0, MAX_WEIGHT) * density;
     var usedMeasured = !!item.useMeasured && num(item.measuredG) > 0;
-    var perUnitG = usedMeasured ? num(item.measuredG) : labelG * (1 + num(item.packPercent) / 100) + num(item.packExtraG);
+    var perUnitG = usedMeasured
+      ? clamp(num(item.measuredG), 0, MAX_WEIGHT)
+      : labelG * (1 + clamp(num(item.packPercent), 0, MAX_PACK_PCT) / 100) + clamp(num(item.packExtraG), 0, MAX_PACK_EXTRA);
     var totalG = perUnitG * qty;
-    var cost = num(item.unitPrice) * qty;
-    var buyback = cost * multiplier;
-    var profit = buyback - cost;
+    var unitPrice = clamp(num(item.unitPrice), 0, MAX_PRICE);
+    var cost = yenInt(unitPrice * qty);
+    var buyback = yenInt(cost * clamp(multiplier, 0, MAX_MULT));
+    var profit = yenInt(buyback - cost);
     var perKg = totalG > 0 ? profit / (totalG / 1000) : 0;
     return { item: item, perUnitG: perUnitG, totalG: totalG, cost: cost, buyback: buyback, profit: profit, profitPerKg: perKg, usedMeasured: usedMeasured };
   }
@@ -357,14 +467,14 @@
     if (perKg >= 5000) return { t: '効率がいい', c: 'good' };
     return { t: '効率が低い', c: 'mid' };
   }
-  window.hakobiyaCalc = { computeRow: computeRow, num: num };
+  window.hakobiyaCalc = { computeRow: computeRow, num: num, parsePlain: parsePlain, sanitizeRaw: sanitizeRaw, sanitizeItem: sanitizeItem, yen: yen, yenInt: yenInt, MAX_PRICE: MAX_PRICE, MAX_QTY: MAX_QTY };
 
   function settingsNums() {
     var s = state.settings;
     var m = {
-      multiplier: Math.max(0, num(s.multiplier)), allowanceKg: Math.max(0, num(s.allowanceKg)), suitcaseKg: Math.max(0, num(s.suitcaseKg)),
-      personalKg: Math.max(0, num(s.personalKg)), bagLimitKg: Math.max(0, num(s.bagLimitKg)), targetProfit: Math.max(0, num(s.targetProfit)),
-      travelCost: Math.max(0, num(s.travelCost)), rate: Math.max(0, num(s.rate))
+      multiplier: clamp(num(s.multiplier), 0, MAX_MULT), allowanceKg: clamp(num(s.allowanceKg), 0, MAX_KG), suitcaseKg: clamp(num(s.suitcaseKg), 0, MAX_KG),
+      personalKg: clamp(num(s.personalKg), 0, MAX_KG), bagLimitKg: clamp(num(s.bagLimitKg), 0, MAX_KG), targetProfit: clamp(num(s.targetProfit), 0, MAX_PRICE),
+      travelCost: clamp(num(s.travelCost), 0, MAX_PRICE), rate: clamp(num(s.rate), 0, MAX_PRICE)
     };
     m.availableKg = m.allowanceKg - m.suitcaseKg - m.personalKg;
     return m;
@@ -626,9 +736,9 @@
     var rows = state.items.map(function (it) { return computeRow(it, m); });
     if (state.scope !== 'all') rows = rows.filter(function (r) { return r.item.list === state.scope; });
     var usedKg = rows.reduce(function (a, r) { return a + r.totalG; }, 0) / 1000;
-    var cost = rows.reduce(function (a, r) { return a + r.cost; }, 0);
-    var buy = rows.reduce(function (a, r) { return a + r.buyback; }, 0);
-    var profit = buy - cost;
+    var cost = yenInt(rows.reduce(function (a, r) { return a + r.cost; }, 0));
+    var buy = yenInt(rows.reduce(function (a, r) { return a + r.buyback; }, 0));
+    var profit = yenInt(buy - cost);
     var remaining = s.availableKg - usedKg, over = usedKg > s.availableKg;
     var bagKg = s.suitcaseKg + s.personalKg + usedKg;
     var bagOver = s.bagLimitKg > 0 && bagKg > s.bagLimitKg;
@@ -690,7 +800,20 @@
     if (t.tagName === 'SELECT') return; // handled in change
     it[f] = t.value; it.isExample = false;
     if (f === 'packPercent') it.packPreset = 'custom';
+    var max = ITEM_LIMITS[f];
+    if (max != null && completeOverOrExp(t.value, max)) {
+      var sr = sanitizeRaw(t.value, max, 0);
+      if (sr.changed) { it[f] = sr.value; t.value = sr.value; showHeal(true); }
+    }
     updateCard(id); renderSummary(); scheduleSave();
+  }
+  function onListBlur(e) {
+    var t = e.target, id = t.getAttribute('data-id'), f = t.getAttribute('data-f');
+    if (!id || !f || !ITEM_LIMITS[f] || t.tagName === 'SELECT') return;
+    var it = findItem(id); if (!it) return;
+    var sr = sanitizeRaw(t.value, ITEM_LIMITS[f], 0);
+    if (sr.reason === 'invalid' && !completeOverOrExp(t.value, ITEM_LIMITS[f])) return;
+    if (sr.changed) { it[f] = sr.value; t.value = sr.value; showHeal(true); updateCard(id); renderSummary(); scheduleSave(); }
   }
   function onListChange(e) {
     var t = e.target, id = t.getAttribute('data-id'), f = t.getAttribute('data-f');
@@ -725,6 +848,11 @@
     var t = e.target, k = t.id.replace(/^s-/, '');
     if (!(k in DEFAULTS)) return;
     state.settings[k] = t.value;
+    var max = SETTING_LIMITS[k];
+    if (max != null && completeOverOrExp(t.value, max)) {
+      var sr = sanitizeRaw(t.value, max, 0);
+      if (sr.changed) { state.settings[k] = sr.value; t.value = sr.value; showHeal(true); }
+    }
     state.items.forEach(function (it) { updateCard(it.id); });
     renderSummary(); scheduleSave();
   }
@@ -771,8 +899,12 @@
       }
       state.items = exampleItems(); seeded = true;
     }).then(function () {
+      var healed = false;
+      healed = sanitizeSettings(state.settings) || healed;
+      state.items.forEach(function (it) { if (sanitizeItem(it)) healed = true; });
       renderAll();
-      if (seeded) { dirty = true; return flushSave(); }
+      if (healed) showHeal(true);
+      if (seeded || healed) { dirty = true; return flushSave(); }
       status.kind = 'saved'; status.at = new Date(); renderStatus();
     }).then(function () { document.documentElement.setAttribute('data-hakobiya-ready', '1'); });
   }
@@ -780,6 +912,7 @@
   function bind() {
     var lists = $('lists');
     lists.addEventListener('input', onListInput);
+    lists.addEventListener('blur', onListBlur, true);
     lists.addEventListener('change', onListChange);
     lists.addEventListener('click', onListClick);
     Array.prototype.forEach.call(document.querySelectorAll('[data-setting]'), function (el) { el.addEventListener('input', onSettingInput); });
