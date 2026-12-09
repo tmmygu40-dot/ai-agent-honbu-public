@@ -25,16 +25,16 @@ var ACCESS_KEY = 'ここに関係者だけが知るキーを入れる';
 var SHEET_NAME = 'daily_sales';
 
 var ITEM_HEADERS = [
-  'Oil Diesel Premium',
-  'Oil 95',
-  'Oil 92',
-  'banana',
-  'ice',
-  'Fish Sales',
-  'Vending Machine',
-  'Hair Cut',
-  'taxi',
-  'JAPAN SHOP'
+  '軽油（プレミアム）',
+  'ガソリン95',
+  'ガソリン92',
+  'バナナ',
+  '氷',
+  '魚の売上',
+  '自動販売機',
+  '散髪',
+  'タクシー',
+  'ジャパンショップ'
 ];
 
 function doGet(e) {
@@ -107,7 +107,7 @@ function getSheet_() {
   var sh = ss.getSheetByName(SHEET_NAME);
   if (!sh) {
     sh = ss.insertSheet(SHEET_NAME);
-    var headers = ['date'].concat(ITEM_HEADERS).concat(['Expenditure', 'updatedAt', 'updatedBy']);
+    var headers = ['日付'].concat(ITEM_HEADERS).concat(['経費', '更新日時', '更新者']);
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.setFrozenRows(1);
   }
