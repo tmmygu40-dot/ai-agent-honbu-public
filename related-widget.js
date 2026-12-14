@@ -60,6 +60,17 @@
     } catch(e){}
   }
 
+  // 共通: ありえない数字ガード (nk-fix32-num-sanitize)
+  if(!window.__nekoNumSanitizeLoaded){
+    try {
+      var ns = document.createElement('script');
+      ns.src = BASE + 'neko-num-sanitize.js';
+      ns.async = true;
+      ns.onerror = function(){};
+      document.head.appendChild(ns);
+    } catch(e){}
+  }
+
   function shardOf(name){   // build_related_index.py の shard_of() と同一 (UTF-16コードユニットの31進ハッシュ)
     var h = 0;
     for(var i=0; i<name.length; i++) h = (Math.imul(h, 31) + name.charCodeAt(i)) >>> 0;
