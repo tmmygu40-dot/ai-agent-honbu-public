@@ -1,29 +1,37 @@
 /**
- * neko-num-sanitize.js (fix-32)
- * 猫ポケ共通: ありえない数字を入力・計算・表示から排除する。
+ * neko-num-sanitize.js (fix-32, v3)
+ * 猫ポケ共通: ありえない数字（指数入力・巨大すぎる値・NaN/Infinity/e+ 表示・巨大な繰り返し回数）を防ぐ。
  * related-widget.js から input-normalize.js の直後に読み込まれる。
+ * 方針: ふつうの入力（ページの max を超える値も含む）には一切手を触れない。
+ *   - 入力欄の値を書き換えるのは「指数表記」「有限でない値」「絶対値が 1兆 (1e12) を超える値」だけ。
+ *   - 繰り返し回数になりうる欄（ページの max が 100000 以下）は、値が 100000 を超え、かつ max を超えるときだけ max まで下げる。
+ *   - min/max 属性は書き換えない・付け足さない。マイナス（損失・差引）はそのまま。
+ * v3: 出力側の保護を追加。計算操作の直後 4秒間に画面へ出た(書き換わった)文字だけを対象に、
+ *   1兆(1e12)を超える数字・16桁以上の数字を「数値が大きすぎます」に置き換える。入力欄・日付・ID(英字やハイフン続き)・
+ *   関連アプリ/共有/コメント/フッターなど結果以外の領域は触らない。操作前から表示されている文字は触らない。
  * 目印: nk-fix32-num-sanitize
  */
 (function (global) {
   'use strict';
+  // ハンドキャリー物販計算機は独自の入力チェック（40項目テスト済み）があるので何もしない
+  try {
+    var _pn = decodeURIComponent(String(global.location && global.location.pathname || ''));
+    if (_pn.indexOf('ハンドキャリー物販計算機') !== -1) return;
+  } catch (e) {}
   if (global.__nekoNumSanitizeLoaded) return;
   global.__nekoNumSanitizeLoaded = true;
 
-  var DEFAULT_MAX = 1e12; // 1兆
-  var DEFAULT_MIN = 0;
-  var COUNT_MAX = 10000;  // 人数・回数・年数などループになりやすい欄の上限
-  var SAFE = (typeof Number !== 'undefined' && Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : 9007199254740991;
+  var HUGE = 1e12;        // 1兆
+  var LOOP_LIMIT = 100000; // 繰り返し回数の安全上限
   var toastTimer = null;
-
-  function rawToString(v) {
-    if (v === null || v === undefined) return '';
-    return String(v);
-  }
+  var armedUntil = 0; // 計算操作の直後だけ出力側の巨大数字置き換えを有効にする
+  var inFire = false;
+  function arm() { armedUntil = Date.now() + 4000; }
 
   function normalize(v) {
-    var s = rawToString(v);
+    var s = (v === null || v === undefined) ? '' : String(v);
     if (typeof global.nekoNormalizeNumberText === 'function') {
-      return global.nekoNormalizeNumberText(s);
+      try { return global.nekoNormalizeNumberText(s); } catch (e) {}
     }
     return s
       .replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
@@ -31,12 +39,11 @@
       .replace(/[－−ー―‐ｰ]/g, '-')
       .replace(/[＋]/g, '+')
       .replace(/[，、､,]/g, '')
-      .replace(/[\s\u3000]/g, '')
-      .replace(/[円¥￥]/g, '');
+      .replace(/[\s\u3000]/g, '');
   }
 
   function showToast(msg) {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !document.body) return;
     var el = document.getElementById('np-num-toast');
     if (!el) {
       el = document.createElement('div');
@@ -51,234 +58,123 @@
     toastTimer = setTimeout(function () { el.style.display = 'none'; }, 3200);
   }
 
-  function nekoParseNumber(value, opt) {
-    opt = opt || {};
-    var s = normalize(value);
-    if (s === '' || s === '+' || s === '-' || s === '.') {
-      if (opt.allowEmpty) {
-        var ev = opt.emptyValue;
-        return ev === undefined ? 0 : ev;
-      }
-      return null;
-    }
-    if (/[eE]/.test(s)) return null;
-    var n = Number(s);
-    if (!Number.isFinite(n)) return null;
-    if (Math.abs(n) > SAFE) return null;
-    var max = (opt.max !== undefined && Number.isFinite(opt.max)) ? opt.max : DEFAULT_MAX;
-    var min = opt.min;
-    if (min === undefined) min = opt.allowNegative ? -max : DEFAULT_MIN;
-    if (n > max || n < min) return null;
-    return n;
+  function isNumericEl(el) {
+    if (!el || !el.tagName || el.tagName.toLowerCase() !== 'input') return false;
+    var typ = (el.getAttribute('type') || 'text').toLowerCase();
+    var im = (el.getAttribute('inputmode') || '').toLowerCase();
+    return typ === 'number' || typ === 'tel' || im === 'numeric' || im === 'decimal';
   }
 
-  function lookLikeCount(el) {
-    if (!el) return false;
-    if (el.getAttribute('data-np-kind') === 'count') return true;
-    if (el.getAttribute('data-np-kind') === 'rate') return false;
-    var id = ((el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '')).toLowerCase();
-    var keys = ['count', 'num', 'ninzu', '人数', '件数', '回', '年', '月', '日', '席', '人', '個', '冊', 'brand', 'guest', 'period', 'year', 'month', 'day', 'seat', 'table', 'loop', 'times', 'rows', 'items'];
-    for (var i = 0; i < keys.length; i++) {
-      if (id.indexOf(keys[i]) !== -1) return true;
-    }
-    var maxAttr = el.getAttribute('max');
-    if (maxAttr != null && maxAttr !== '' && Number(maxAttr) <= 100000) return true;
-    return false;
+  function pageMax(el) {
+    var m = el.getAttribute('max');
+    if (m === null || m === '') m = el.getAttribute('data-np-max');
+    if (m === null || m === '') return null;
+    var n = Number(m);
+    return Number.isFinite(n) ? n : null;
   }
 
-  function lookLikeRate(el) {
-    if (!el) return false;
-    if (el.getAttribute('data-np-kind') === 'rate') return true;
-    var id = ((el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '')).toLowerCase();
-    return /rate|比率|利率|税率|割合|％|%|fee/.test(id);
+  function fire(el) {
+    if (inFire) return;
+    inFire = true;
+    try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+    inFire = false;
   }
 
-  function defaultMaxFor(el) {
-    if (lookLikeRate(el)) return 100;
-    if (lookLikeCount(el)) {
-      var existing = el.getAttribute('max');
-      if (existing != null && existing !== '' && Number.isFinite(Number(existing))) {
-        return Math.min(Number(existing), COUNT_MAX);
-      }
-      return COUNT_MAX;
-    }
-    return DEFAULT_MAX;
-  }
-
-  function nekoParseFromEl(el, opt) {
-    opt = Object.assign({}, opt || {});
-    if (el && el.getAttribute) {
-      if (el.getAttribute('data-np-max') != null) opt.max = Number(el.getAttribute('data-np-max'));
-      else if (el.getAttribute('max') != null && el.getAttribute('max') !== '') opt.max = Number(el.getAttribute('max'));
-      else opt.max = defaultMaxFor(el);
-      if (el.getAttribute('data-np-min') != null) opt.min = Number(el.getAttribute('data-np-min'));
-      else if (el.getAttribute('min') != null && el.getAttribute('min') !== '') opt.min = Number(el.getAttribute('min'));
-      if (el.getAttribute('data-np-allow-negative') === '1') opt.allowNegative = true;
-    }
-    return nekoParseNumber(el ? el.value : '', opt);
-  }
-
-  function nekoFormatNumber(n, opt) {
-    opt = opt || {};
-    if (!Number.isFinite(n)) return opt.invalidText || '計算できません';
-    var max = (opt.max !== undefined) ? opt.max : DEFAULT_MAX;
-    if (Math.abs(n) > max) return opt.tooBigText || '数値が大きすぎます';
-    var digits = opt.maximumFractionDigits;
-    if (digits === undefined) digits = 0;
-    try {
-      return n.toLocaleString('ja-JP', {
-        maximumFractionDigits: digits,
-        minimumFractionDigits: opt.minimumFractionDigits || 0
-      });
-    } catch (e) {
-      return String(Math.round(n));
-    }
-  }
-
-  function nekoFormatYen(n, opt) {
-    var s = nekoFormatNumber(n, opt);
-    if (/^\d/.test(s) || /^-/.test(s)) return s + '円';
-    return s;
-  }
-
-  function nekoLoadNumber(storeKey, field, opt) {
-    opt = opt || {};
-    try {
-      var raw = localStorage.getItem(storeKey);
-      if (!raw) return opt.fallback !== undefined ? opt.fallback : null;
-      var data = JSON.parse(raw);
-      var v = (field == null) ? data : (data && data[field]);
-      var n = nekoParseNumber(v, opt);
-      return n === null ? (opt.fallback !== undefined ? opt.fallback : null) : n;
-    } catch (e) {
-      return opt.fallback !== undefined ? opt.fallback : null;
-    }
-  }
-
-  function nekoClampInt(n, min, max) {
-    if (!Number.isFinite(n)) return min;
-    n = Math.trunc(n);
-    if (n < min) return min;
-    if (n > max) return max;
-    return n;
-  }
-
-  function nekoSafeDiv(a, b, fallback) {
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
-      return fallback !== undefined ? fallback : null;
-    }
-    var r = a / b;
-    return Number.isFinite(r) ? r : (fallback !== undefined ? fallback : null);
-  }
-
-  function messageForBad(el, raw) {
+  // returns true if the value was changed
+  function sanitizeOne(el, silent) {
+    if (!isNumericEl(el) || el.disabled || el.readOnly) return false;
+    if (el.getAttribute('data-np-skip') === '1') return false;
+    var raw = el.value;
+    if (raw === '' || raw === null || raw === undefined) return false;
     var s = normalize(raw);
-    if (/[eE]/.test(s)) return '指数の入力は使えません。普通の数字で入れてね';
-    if (lookLikeRate(el)) return '割合は 0〜100 の範囲で入れてね';
-    if (lookLikeCount(el)) return '人数・件数などが大きすぎます';
-    if (s === '0' || Number(s) === 0) return '0以外の数を入れてね';
-    return '入力が大きすぎます';
-  }
-
-  function sanitizeOne(el, opts) {
-    opts = opts || {};
-    if (!el || el.getAttribute('data-np-skip') === '1') return false;
-    if (el.value === '') return false;
-    var n = nekoParseFromEl(el, { allowEmpty: false });
-    if (n === null) {
-      var msg = messageForBad(el, el.value);
-      // 0 だけの拒否は count/rate 以外で「計算前の0」を潰しすぎるので、指数・範囲外だけ消す
-      var s = normalize(el.value);
-      var outOfRangeOrExp = /[eE]/.test(s) || !Number.isFinite(Number(s.replace(/,/g, ''))) || Math.abs(Number(s)) > defaultMaxFor(el);
-      if (!outOfRangeOrExp && Number(s) === 0) return false;
-      if (!outOfRangeOrExp && Number(s) < 0 && el.getAttribute('data-np-allow-negative') !== '1') {
-        // 負数は欄による。min=0 の欄だけ消す
-        var minAttr = el.getAttribute('min');
-        if (minAttr != null && Number(minAttr) >= 0) {
-          el.value = '';
-          if (opts.toast !== false) showToast('0以上の数を入れてね');
-          return true;
-        }
-        return false;
-      }
-      if (outOfRangeOrExp) {
+    var isExp = /[eE]/.test(s);
+    var n = Number(s);
+    var huge = isExp || !Number.isFinite(n) || Math.abs(n) > HUGE;
+    if (huge) {
+      // loop-driving field with a small page max: clamp to that max instead of clearing, if max is sensible
+      var mx = pageMax(el);
+      if (mx !== null && mx > 0 && mx <= LOOP_LIMIT && Number.isFinite(n) && n > mx) {
+        el.value = String(mx);
+      } else if (isExp && Number.isFinite(n) && Math.abs(n) <= HUGE) {
+        el.value = String(n); // 1e3 -> 1000
+      } else {
         el.value = '';
-        if (opts.toast !== false) showToast(msg);
-        try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
-        try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
-        return true;
       }
-      return false;
+      if (!silent) showToast(isExp && Number.isFinite(n) && Math.abs(n) <= HUGE ? '指数の書き方を普通の数字に直したよ' : '入力が大きすぎます');
+      fire(el);
+      return true;
     }
-    // 指数表記のまま残っていたら普通の数字に直す
-    if (/[eE]/.test(String(el.value))) {
-      el.value = String(n);
-      try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    var mx2 = pageMax(el);
+    if (mx2 !== null && mx2 > 0 && mx2 <= LOOP_LIMIT && Math.abs(n) > LOOP_LIMIT && n > mx2) {
+      el.value = String(mx2);
+      if (!silent) showToast('人数・件数などが大きすぎます');
+      fire(el);
       return true;
     }
     return false;
   }
 
-  function nekoSanitizeAllInputs(root, opts) {
+  function sanitizeAll(root, silent) {
     root = root || document;
-    var els = root.querySelectorAll('input[type="number"], input[type="tel"], input[inputmode="numeric"], input[inputmode="decimal"]');
-    var changed = false;
-    els.forEach(function (el) {
-      if (sanitizeOne(el, opts)) changed = true;
-    });
-    return changed;
+    var els = root.querySelectorAll('input');
+    var changed = [];
+    for (var i = 0; i < els.length; i++) {
+      if (sanitizeOne(els[i], true)) changed.push(els[i]);
+    }
+    if (changed.length && !silent) showToast('入力が大きすぎるか、使えない書き方なので直したよ');
+    return changed.length > 0;
   }
 
-  function nekoBindNumericInputs(root) {
-    root = root || document;
-    var els = root.querySelectorAll('input[type="number"], input[type="tel"], input[inputmode="numeric"], input[inputmode="decimal"]');
-    els.forEach(function (el) {
-      if (el.getAttribute('data-np-skip') === '1') return;
-      if (!el.hasAttribute('max') && !el.hasAttribute('data-np-max')) {
-        el.setAttribute('max', String(defaultMaxFor(el)));
-      } else if (lookLikeCount(el)) {
-        var mx = Number(el.getAttribute('max'));
-        if (Number.isFinite(mx) && mx > COUNT_MAX) el.setAttribute('max', String(COUNT_MAX));
-      }
-      if (!el.hasAttribute('min') && !el.hasAttribute('data-np-min')) {
-        el.setAttribute('min', el.getAttribute('data-np-allow-negative') === '1' ? String(-DEFAULT_MAX) : '0');
-      }
-      if (el.__nekoNumBound) return;
-      el.__nekoNumBound = true;
-      el.addEventListener('blur', function () { sanitizeOne(el, { toast: true }); });
-      el.addEventListener('change', function () { sanitizeOne(el, { toast: true }); });
-    });
+  function onCapture(ev) {
+    try {
+      var t = ev.target;
+      if (ev.type !== 'keyup' || ev.key === 'Enter') arm();
+      if (ev.type === 'click' || ev.type === 'submit') { sanitizeAll(document, false); return; }
+      if (isNumericEl(t)) sanitizeOne(t, false);
+    } catch (e) {}
   }
 
-  // 計算ボタンが押される直前に入力を掃除する（キャプチャ段階）
-  function bindClickGuard() {
-    if (typeof document === 'undefined') return;
-    document.addEventListener('click', function () {
-      try { nekoSanitizeAllInputs(document, { toast: true }); } catch (e) {}
-    }, true);
-    document.addEventListener('submit', function () {
-      try { nekoSanitizeAllInputs(document, { toast: true }); } catch (e) {}
-    }, true);
-  }
-
-  // 結果欄に NaN / Infinity / 指数が混ざったら日本語に置き換える
-  var BAD_RE = /(?:-?Infinity|∞|\bNaN\b|\bundefined\b|[-+]?\d+(?:\.\d+)?[eE][+\-]?\d+)/g;
+  // ---- 結果表示の見張り: NaN / Infinity / ∞ / e+ を日本語にする ----
+  var BAD_RE = /(?:-?Infinity|∞|\bNaN\b|[-+]?\d+(?:\.\d+)?[eE]\+\d+)/g;
   function replaceBadText(s) {
-    if (!s || !BAD_RE.test(s)) return s;
+    if (!s) return s;
+    BAD_RE.lastIndex = 0;
+    if (!BAD_RE.test(s)) return s;
     BAD_RE.lastIndex = 0;
     return s.replace(BAD_RE, function (m) {
-      if (/NaN|undefined/i.test(m)) return '計算できません';
-      if (/Infinity|∞/i.test(m)) return '計算できません';
+      if (/[eE]/.test(m) && !/Infinity/i.test(m)) return '大きすぎる数';
+      return '計算できません';
+    });
+  }
+  var NUM_RE = /(?<![A-Za-z0-9_\-.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![A-Za-z0-9_\-.,])\d+(?:\.\d+)?/g;
+  var SKIP_SEL = '#related-widget,#related-apps,.related-widget,.share-widget,#share-widget,.comments-widget,#comments-widget,.fav-widget,#fav-widget,footer,.np-footer,.adsbygoogle,[data-np-skip]';
+  function looksTimestamp(d) {
+    return d.length === 14 && /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])[0-5]\d[0-5]\d$/.test(d);
+  }
+  function replaceHuge(s) {
+    if (!s || !/\d{13,}|\d,\d{3},\d{3},\d{3},\d{3}/.test(s)) return s;
+    return s.replace(NUM_RE, function (m) {
+      var d = m.replace(/,/g, '');
+      if (d.length < 13) return m;
+      if (looksTimestamp(d)) return m;
+      var n = Number(d);
+      if (Number.isFinite(n) && n <= HUGE) return m;
       return '数値が大きすぎます';
     });
   }
-
   function sanitizeTextNode(node) {
     if (!node || node.nodeType !== 3) return;
+    var p = node.parentNode;
+    if (p && p.nodeType === 1) {
+      var tag = (p.tagName || '').toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'textarea' || tag === 'input') return;
+      if (p.id === 'np-num-toast') return;
+    }
     var next = replaceBadText(node.nodeValue);
+    if (Date.now() <= armedUntil && !(p && p.nodeType === 1 && p.closest && p.closest(SKIP_SEL))) next = replaceHuge(next);
     if (next !== node.nodeValue) node.nodeValue = next;
   }
-
   function walkSanitize(node) {
     if (!node) return;
     if (node.nodeType === 3) { sanitizeTextNode(node); return; }
@@ -288,12 +184,8 @@
     var ch = node.childNodes;
     for (var i = 0; i < ch.length; i++) walkSanitize(ch[i]);
   }
-
-  function nekoWatchResults(root) {
-    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
-    root = root || document;
-    var targets = root.querySelectorAll('#result, #results, .result, .results, [id*="result" i], [class*="result" i], [id*="output" i], [class*="output" i]');
-    if (!targets.length) targets = [document.body];
+  function watchResults() {
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
     var obs = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var m = muts[i];
@@ -301,37 +193,26 @@
         for (var j = 0; j < m.addedNodes.length; j++) walkSanitize(m.addedNodes[j]);
       }
     });
-    targets.forEach(function (t) {
-      try {
-        obs.observe(t, { childList: true, subtree: true, characterData: true });
-        walkSanitize(t);
-      } catch (e) {}
-    });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    walkSanitize(document.body);
   }
 
-  global.nekoParseNumber = nekoParseNumber;
-  global.nekoParseFromEl = nekoParseFromEl;
-  global.nekoFormatNumber = nekoFormatNumber;
-  global.nekoFormatYen = nekoFormatYen;
-  global.nekoLoadNumber = nekoLoadNumber;
-  global.nekoBindNumericInputs = nekoBindNumericInputs;
-  global.nekoSanitizeAllInputs = nekoSanitizeAllInputs;
-  global.nekoClampInt = nekoClampInt;
-  global.nekoSafeDiv = nekoSafeDiv;
-  global.nekoWatchResults = nekoWatchResults;
-  global.NEKO_NUM_DEFAULT_MAX = DEFAULT_MAX;
-  global.NEKO_NUM_COUNT_MAX = COUNT_MAX;
+  // helpers kept for pages that call them explicitly (not used automatically)
+  global.nekoSanitizeAllInputs = sanitizeAll;
+  global.nekoSanitizeOneInput = sanitizeOne;
+  global.nekoReplaceBadNumberText = replaceBadText;
+  global.nekoReplaceHugeNumberText = replaceHuge;
+  global.NEKO_NUM_HUGE = HUGE;
 
   if (typeof document !== 'undefined') {
-    function boot() {
-      nekoBindNumericInputs(document);
-      bindClickGuard();
-      nekoWatchResults(document);
-    }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', boot);
-    } else {
-      boot();
-    }
+    // capture phase, registered as early as possible so app handlers see sanitized values
+    document.addEventListener('input', onCapture, true);
+    document.addEventListener('change', onCapture, true);
+    document.addEventListener('click', onCapture, true);
+    document.addEventListener('submit', onCapture, true);
+    document.addEventListener('keyup', function (ev) { if (ev.key === 'Enter') arm(); }, true);
+    var boot = function () { try { sanitizeAll(document, true); } catch (e) {} watchResults(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
   }
 })(typeof window !== 'undefined' ? window : this);
