@@ -1,4 +1,7 @@
 (function(){
+  // nk-fix38: 本番ドメイン以外（ローカル確認・テスト）では計測しない
+  var h = location.hostname;
+  if (h !== 'nekopoke.jp' && h !== 'www.nekopoke.jp') return;
   var GA_ID = 'G-N185HTL838';
   var s = document.createElement('script');
   s.async = true;
