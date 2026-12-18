@@ -45,3 +45,21 @@
   - 静的集計：全600問（200/100/100/100/100）、重複0、道路標識SVG40種。
   - PC（1280×800・navigator.share 削除）：全5ジャンル×10問完走、全ジャンル混合10問、弱点復習、標識図鑑40種、600問検索を通過。結果シェアで「📱 端末で共有」は hidden 属性あり・`display:none` で非表示、Facebook/LINE/WhatsAppリンクにスコアと公開URLが入ることを確認。横スクロール0px、JSエラー（pageerror）0件。
   - モバイル（390×844・iPhone UA・navigator.share スタブ）：全5ジャンル×10問完走。結果シェアで「📱 端末で共有」が表示（`display:flex`）され、押下時にスコア入り payload が渡ることを確認。横スクロール0px、JSエラー0件。
+
+### 2026-12-18 fix-57b：総合免許600問クイズで消えた共通タグ（AdSense・analytics.js 等）を復元
+
+- 対象ファイル：`普通自動車免許200問クイズアプリ/index.html`（1ファイル）
+- ベース（origin/main）：`29448f20f5a20d62f467af2042dac870590fcdfd`
+- コミット：`c04edef117e6e526c72bb2db7f70770828ab9ea1`（ブランチ `grok-fix57b-restore-common-tags`）
+- 変更前バックアップ：`/workspace/nekopoke-fixes/hc57/backup/index.html.before57b`（公開中の fix-57 版）、比較元 `backup/index.html.before`（fix-57 変更前）
+- なぜ：fix-57 は index.html を作り直したため <head> の共通タグが引き継がれず、AdSense script と `/assets/js/analytics.js` が消えた。analytics.js が読み込む共通15言語ボタン・共通シェアバー・GA が表示されなくなっていた。
+- どう直した：
+  - AdSense script（ca-pub-2840085836089282）と `/assets/js/analytics.js` を JSON-LD の直後（変更前と同じ位置）に復元。
+  - `theme-color` を復元。canonical / og:url を変更前のパーセントエンコード表記へ、og:image をマスコット画像へ、twitter:card を summary へ、favicon を `../favicon.ico` へ戻した。
+  - fix-57 で追加された直接 gtag（G-J16927101X）と、404 の /og-image.png を指す twitter:image を除去。
+  - 本文・600問データ・結果シェア（fix-54b）は変更なし。
+- 検証（Playwright Chromium、ローカル配信、テスト `/workspace/nekopoke-fixes/hc57/test57b/test57b.py`、結果 `test57b/result57b.json`）：
+  - 再発防止チェック：fix-57 変更前にあった共通タグが修正後にすべて存在（欠落0）。公開中 fix-57 版では欠落を検出。日本生活1000問クイズアプリの共通タグ（analytics.js・adsbygoogle・canonical・JSON-LD・icon）とも一致。
+  - PC 1280x800 / 390x844：analytics.js・lang-switcher.js・share-bar.js が読み込まれ、右上の言語ボタンと右下の共通共有ボタンが表示。AdSense タグが DOM に存在。
+  - 5ジャンル×ランダム10問完走、全ジャンル混合10問。結果シェアの「端末で共有」は PC で非表示、モバイル（navigator.share スタブ）で表示されスコア入り。
+  - 全600問・重複0・標識SVG40種。横スクロール0px、JSエラー0件。
