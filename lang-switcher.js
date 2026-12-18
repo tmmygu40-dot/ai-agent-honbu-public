@@ -1,4 +1,5 @@
-/* nk-lang-switcher: 全ページ共通の6言語切り替えボタン（日本語 / English / 中文 / 한국어 / မြန်မာ / ไทย）
+/* nk-lang-switcher: 全ページ共通の15言語切り替えボタン（fix-51 で6言語→15言語に拡張）
+   （日本語 / English / 中文 / 한국어 / မြန်မာ / ไทย / Tiếng Việt / Bahasa Indonesia / नेपाली / Filipino / हिन्दी / Español / Português / Français / العربية）
    - assets/js/analytics.js から読み込まれる（利用規約 terms.html は直接読み込む）
    - 選んだ言語は googtrans Cookie と localStorage に保存し、別ページへ移動しても引き継ぐ
    - 日本語のときは Google 翻訳の外部スクリプトを読み込まない */
@@ -13,7 +14,16 @@
     { code: 'zh-CN', label: '中文', short: '中文' },
     { code: 'ko', label: '한국어', short: '한국어' },
     { code: 'my', label: 'မြန်မာ', short: 'မြန်မာ' },
-    { code: 'th', label: 'ไทย', short: 'ไทย' }
+    { code: 'th', label: 'ไทย', short: 'ไทย' },
+    { code: 'vi', label: 'Tiếng Việt', short: 'VI' },
+    { code: 'id', label: 'Bahasa Indonesia', short: 'ID' },
+    { code: 'ne', label: 'नेपाली', short: 'नेपाली' },
+    { code: 'tl', label: 'Filipino', short: 'FIL' },
+    { code: 'hi', label: 'हिन्दी', short: 'हिन्दी' },
+    { code: 'es', label: 'Español', short: 'ES' },
+    { code: 'pt', label: 'Português', short: 'PT' },
+    { code: 'fr', label: 'Français', short: 'FR' },
+    { code: 'ar', label: 'العربية', short: 'AR' }
   ];
   var CODES = LANGS.map(function (l) { return l.code; });
   var LS_KEY = 'nk_lang';
@@ -106,7 +116,7 @@
     document.body.appendChild(holder);
     window.nkGoogleTranslateInit = function () {
       try {
-        new google.translate.TranslateElement({ pageLanguage: 'ja', includedLanguages: 'en,zh-CN,ko,my,th', autoDisplay: false }, 'nk-lang-gt');
+        new google.translate.TranslateElement({ pageLanguage: 'ja', includedLanguages: 'en,zh-CN,ko,my,th,vi,id,ne,tl,hi,es,pt,fr,ar', autoDisplay: false }, 'nk-lang-gt');
       } catch (e) {}
     };
     var tries = 0;
@@ -155,9 +165,23 @@
     menu.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
   }
+  // お気に入りボタンが大きく、翻訳ボタンが画面の右端から離れているページ（スマホ）では、
+  // 2列メニューが左にはみ出すことがあるので、画面内（左右8px以上あける）に収まるよう横にずらす（fix-51）
+  function fitMenu() {
+    if (!menu || menu.hidden) return;
+    menu.style.right = '0px';
+    var m = 8;
+    var r = menu.getBoundingClientRect();
+    var shift = 0;
+    if (r.left < m) shift = m - r.left;
+    if (r.right + shift > window.innerWidth - m) shift = window.innerWidth - m - r.right;
+    if (shift) menu.style.right = (-Math.round(shift)) + 'px';
+  }
+
   function openMenu() {
     open = true;
     menu.hidden = false;
+    fitMenu();
     btn.setAttribute('aria-expanded', 'true');
     var cur = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
     if (cur) try { cur.focus({ preventScroll: true }); } catch (e) { cur.focus(); }
@@ -168,15 +192,17 @@
     var css = document.createElement('style');
     css.id = 'nk-lang-css';
     css.textContent =
-      '#nk-lang-switcher{position:fixed;top:calc(6px + env(safe-area-inset-top,0px));right:calc(6px + env(safe-area-inset-right,0px));z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:13px;line-height:1;text-align:left;direction:ltr}' +
+      '#nk-lang-switcher{direction:ltr!important;position:fixed;top:calc(6px + env(safe-area-inset-top,0px));right:calc(6px + env(safe-area-inset-right,0px));z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:13px;line-height:1;text-align:left;direction:ltr}' +
       '#nk-lang-switcher *{box-sizing:border-box}' +
       '#nk-lang-btn{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px;border-radius:999px;border:1.5px solid #f0a33a;background:rgba(255,255,255,.96);color:#3b2f25;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.14);-webkit-tap-highlight-color:transparent;white-space:nowrap}' +
       '#nk-lang-btn:focus-visible,#nk-lang-menu button:focus-visible{outline:2px solid #2b7de9;outline-offset:2px}' +
       '#nk-lang-btn .nk-lang-caret{font-size:9px;opacity:.7}' +
-      '#nk-lang-menu{position:absolute;top:36px;right:0;margin:0;padding:6px;list-style:none;min-width:150px;background:#fff;border:1.5px solid #f0a33a;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18)}' +
+      '#nk-lang-menu{position:absolute;top:36px;right:0;margin:0;padding:6px;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;width:min(336px,calc(100vw - 16px));max-height:min(520px,calc(100vh - 56px));max-height:min(520px,calc(100dvh - 56px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border:1.5px solid #f0a33a;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18);direction:ltr!important;text-align:left}' +
       '#nk-lang-menu[hidden]{display:none}' +
+      '#nk-lang-menu li:first-child{grid-column:1 / -1}' +
       '#nk-lang-menu li{margin:0;padding:0;list-style:none}' +
-      '#nk-lang-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:#2f2a24;font:inherit;font-size:14px;cursor:pointer;text-align:left}' +
+      '#nk-lang-menu button{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-height:40px;padding:6px 6px;border:0;border-radius:8px;background:transparent;color:#2f2a24;font:inherit;font-size:14px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr}' +
+      '#nk-lang-menu button[lang="ar"]{font-size:15px}' +
       '#nk-lang-menu button:hover{background:#fff3df}' +
       '#nk-lang-menu button[aria-checked="true"]{background:#ffe6bf;font-weight:700}' +
       '#nk-lang-menu button[aria-checked="true"]::after{content:"✓";color:#d97706}' +
@@ -231,8 +257,11 @@
     menu.addEventListener('keydown', function (ev) {
       var items = Array.prototype.slice.call(menu.querySelectorAll('button'));
       var i = items.indexOf(document.activeElement);
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      // 2列表示: 上下は1つずつ、左右は列をまたいで移動（fix-51）
+      var step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 2, ArrowLeft: -2 }[ev.key];
+      if (step) { ev.preventDefault(); items[(i + step + items.length * 2) % items.length].focus(); }
+      else if (ev.key === 'Home') { ev.preventDefault(); items[0].focus(); }
+      else if (ev.key === 'End') { ev.preventDefault(); items[items.length - 1].focus(); }
     });
 
     wrap.appendChild(btn);
@@ -243,6 +272,7 @@
     var tick = 0;
     var iv = setInterval(function () { place(); if (++tick > 20) clearInterval(iv); }, 250);
     window.addEventListener('resize', place);
+    window.addEventListener('resize', fitMenu);
     window.addEventListener('load', place);
     try {
       new MutationObserver(function () { place(); }).observe(document.body, { childList: true });
