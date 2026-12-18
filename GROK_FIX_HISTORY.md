@@ -20,3 +20,28 @@
   - 静的チェック（AdSense・analytics.js・related-widget.js・canonical・description・noindexなし・更新日・HTML構造・ID重複なし・JS構文・JSON-LD・クイズ20問×2の形式と正解整合）すべてPASS。JSON/XMLパースOK。
   - 載せ替え後（main b4fedda3c 上）の Playwright（Chromium 1280x800・390x844 × 4アプリ＝8パターン）すべてPASS：JSエラー0・横スクロール0、タブ・検索・カテゴリ・クイズ・チェックリスト保存・拡大カード・マイカード・問診メモ・緊急メモ（ハイフン付き電話番号の保存とテンプレート反映）の動作を確認。
   - トップページ（1280x800・390x844）：見出し「1,165個の無料Webアプリ・ツール」、件数表示「1,165件」、`.np-living` と看板3リンク、fix-55 の特集24件・最近/お気に入りバーが表示、JSエラー0・横スクロール0。
+
+### 2026-12-18 fix-57：運転・重機・船舶 総合免許600問クイズ拡充（既存URL・道路標識SVG40種・結果シェア維持）
+
+- 対象ファイル（2ファイル）：
+  - `普通自動車免許200問クイズアプリ/index.html`
+  - `app-category-index.json`（対象1件のタイトル・タグ・説明のみ更新、総件数 1,165件は不変）
+- ベース（origin/main）：`3005d60b5c342d176531c23bf0ef7238f9f19996`（PR #70 取り込み後）
+- コミット：`6faf1b5f4fcb86d993426e3473cca33cb8a438c3`（ブランチ `grok-fix57-license-quiz-600`）
+- 変更前バックアップ：
+  - `/workspace/nekopoke-fixes/hc57/backup/index.html.before`
+  - `/workspace/nekopoke-fixes/hc57/backup/app-category-index.json.before`
+- 変更内容：
+  - URL（`https://nekopoke.jp/普通自動車免許200問クイズアプリ/`）、既存 localStorage キー（`nekopoke_driver200_v1`）、道路標識SVGイラスト40種、仮免50問模擬テスト、および fix-54b の結果シェア機能（`.np-rs-btn[hidden]{display:none !important}` を含む）をすべて維持。
+  - 5ジャンル専門タブ（計600問・重複0・全問に短い解説つき）へ拡充：
+    1. 普通自動車（仮免・本免・道路標識SVG40種）：200問（既存10分野×20問を維持）
+    2. 大型・中型・二種（トラック・バス・タクシー・けん引）：100問（4分野×25問）
+    3. 原付・バイク（二輪）：100問（4分野×25問）
+    4. 小型船舶（1級・2級・特殊＝水上バイク）：100問（4分野×25問）
+    5. 重機・作業資格（車両系建設機械バックホー/整地・フォークリフト・小型移動式クレーン・玉掛け）：100問（4分野×25問）
+  - ジャンル別ランダム10問・全ジャンル混合ランダム10問（5ジャンルから2問ずつ計10問）・全体＆ジャンル別弱点復習モード・600問キーワード＆ジャンル検索を追加。
+  - タイトル・description・OGP・JSON-LD・見出し・早見表・FAQを総合版に更新。外部ライブラリ追加なし（約420KB）。
+- 検証（Playwright Chromium、ローカル配信、テスト：`/workspace/nekopoke-fixes/hc57/test/test57.py`、結果：`/workspace/nekopoke-fixes/hc57/test/result57.json`）：
+  - 静的集計：全600問（200/100/100/100/100）、重複0、道路標識SVG40種。
+  - PC（1280×800・navigator.share 削除）：全5ジャンル×10問完走、全ジャンル混合10問、弱点復習、標識図鑑40種、600問検索を通過。結果シェアで「📱 端末で共有」は hidden 属性あり・`display:none` で非表示、Facebook/LINE/WhatsAppリンクにスコアと公開URLが入ることを確認。横スクロール0px、JSエラー（pageerror）0件。
+  - モバイル（390×844・iPhone UA・navigator.share スタブ）：全5ジャンル×10問完走。結果シェアで「📱 端末で共有」が表示（`display:flex`）され、押下時にスコア入り payload が渡ることを確認。横スクロール0px、JSエラー0件。
