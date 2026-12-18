@@ -1,5 +1,5 @@
 (function(){
-  // nk-lang-switcher: 全ページ共通の6言語切り替えボタンを読み込む（計測とは無関係。失敗しても計測に影響しない）
+  // nk-lang-switcher: 全ページ共通の15言語切り替えボタンを読み込む（計測とは無関係。失敗しても計測に影響しない）
   try {
     if (!window.__nkLangSwitcher && !document.querySelector('script[src="/lang-switcher.js"]')) {
       var ls = document.createElement('script');
