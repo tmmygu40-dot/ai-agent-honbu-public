@@ -124,6 +124,39 @@
     if (focusBtn) try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); }
   }
 
+
+  // fix-58: スマホ幅（〜600px）での調整。PC は変更しない
+  //  - 右下のボタンを丸いアイコンのみ（44px、文字なし、aria-label="共有"）にする（CSS）
+  //  - スクロール中は半透明（opacity .35）にし、止まって約1秒で元に戻す
+  //  - body の下に余白（ボタン高44px＋余裕）を足し、最下部までスクロールしたとき最後の内容が隠れないようにする
+  var MOBILE_MQ = '(max-width:600px)';
+  var scrollTimer = null;
+  function isMobile() { try { return window.matchMedia(MOBILE_MQ).matches; } catch (e) { return window.innerWidth <= 600; } }
+  function ensureBottomSpace() {
+    if (!document.body) return;
+    try {
+      if (!isMobile()) {
+        if (document.body.hasAttribute('data-nk-sb-pad')) {
+          document.body.style.paddingBottom = '';
+          document.body.removeAttribute('data-nk-sb-pad');
+        }
+        return;
+      }
+      if (document.body.hasAttribute('data-nk-sb-pad')) return;
+      var pb = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+      if (pb < 76) {
+        document.body.setAttribute('data-nk-sb-pad', String(pb));
+        document.body.style.paddingBottom = '76px';
+      }
+    } catch (e) {}
+  }
+  function onScroll() {
+    if (!wrap || !isMobile()) return;
+    wrap.classList.add('nk-sb-scrolling');
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(function () { wrap.classList.remove('nk-sb-scrolling'); }, 1000);
+  }
+
   function buildUI() {
     if (document.getElementById('nk-share-bar')) return;
     var css = document.createElement('style');
@@ -147,7 +180,7 @@
       '#nk-share-menu .nk-sb-copy .nk-sb-ico,#nk-share-menu .nk-sb-native .nk-sb-ico{background:#f0a33a}' +
       '#nk-share-toast{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(6px);max-width:calc(100vw - 32px);background:rgba(40,40,40,.92);color:#fff;padding:10px 18px;border-radius:20px;font:600 14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;z-index:2147482100;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .2s,transform .2s;direction:ltr}' +
       '#nk-share-toast.nk-sb-show{opacity:1;transform:translateX(-50%) translateY(0)}' +
-      '@media (max-width:480px){#nk-share-btn{height:38px;padding:0 12px 0 10px;font-size:12px}}' +
+      '@media (max-width:600px){#nk-share-btn{width:44px;height:44px;padding:0;justify-content:center;gap:0}#nk-share-btn svg{width:20px;height:20px}#nk-share-btn .nk-sb-label{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}#nk-share-bar #nk-share-btn{transition:opacity .3s}#nk-share-bar.nk-sb-scrolling #nk-share-btn{opacity:.35;transition:opacity .15s}}' +
       '@media print{#nk-share-bar,#nk-share-toast{display:none!important}}';
     (document.head || document.documentElement).appendChild(css);
 
@@ -160,6 +193,7 @@
     btn.setAttribute('aria-haspopup', 'true');
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-controls', 'nk-share-menu');
+    btn.setAttribute('aria-label', '共有');
     btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span class="nk-sb-label">共有</span>';
 
     menu = document.createElement('ul');
@@ -225,6 +259,11 @@
     fit();
     window.addEventListener('resize', fit);
     window.addEventListener('orientationchange', fit);
+    // fix-58
+    ensureBottomSpace();
+    window.addEventListener('resize', ensureBottomSpace);
+    window.addEventListener('load', ensureBottomSpace);
+    window.addEventListener('scroll', onScroll, { passive: true });
   }
 
   function start() {
