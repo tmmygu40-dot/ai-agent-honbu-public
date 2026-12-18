@@ -1,6 +1,8 @@
 (function(){
   function getCurrentAppName(){
-    var p = decodeURIComponent(window.location.pathname);
+    var p;
+    /* nk-revive41: フォルダ名に「%」を含むページ（例: 業務委託源泉10.21%早見アプリ）で URI malformed にならないよう保護 */
+    try { p = decodeURIComponent(window.location.pathname); } catch (e) { p = window.location.pathname; }
     var m = p.match(/\/([^\/]+)\/(?:index\.html)?$/);
     return m ? m[1] : '';
   }
