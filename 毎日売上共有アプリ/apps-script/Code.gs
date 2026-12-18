@@ -70,7 +70,9 @@ function handle_(e, body) {
 
   try {
     if (action === 'pull') {
-      return json_({ ok: true, days: pullDays_() });
+      var pulled = pullDays_();
+      syncHeadersSafe_(pulled); /* nk-fix40 */
+      return json_({ ok: true, days: pulled });
     }
     if (action === 'push') {
       var day = body.day || null;
@@ -78,7 +80,9 @@ function handle_(e, body) {
         return json_({ ok: false, error: 'missing_day' });
       }
       upsertDay_(day);
-      return json_({ ok: true, days: pullDays_() });
+      var afterPush = pullDays_();
+      syncHeadersSafe_(afterPush); /* nk-fix40 */
+      return json_({ ok: true, days: afterPush });
     }
     if (action === 'pushAll') {
       var days = body.days || {};
@@ -87,7 +91,9 @@ function handle_(e, body) {
         row.date = date;
         upsertDay_(row);
       });
-      return json_({ ok: true, days: pullDays_() });
+      var afterAll = pullDays_();
+      syncHeadersSafe_(afterAll); /* nk-fix40 */
+      return json_({ ok: true, days: afterAll });
     }
     if (action === 'ping') {
       return json_({ ok: true, message: 'pong' });
@@ -185,4 +191,148 @@ function normalizeDate_(v) {
     return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
   }
   return '';
+}
+
+/* =====================================================================
+ * nk-fix40: スプレッドシート1行目の見出しを、アプリで決めた商品名に合わせる
+ *
+ * - 商品リストは、アプリが特別な日付の行（2000-01-01）の「更新者」欄に
+ *   nk37cfg:{...} として保存している。その内容を読んで見出しを書きかえる。
+ * - 最初の10商品（B〜K列）は列の位置が決まっているので、その列の見出しだけ変える。
+ * - あとから足した商品の金額は「更新者」欄（N列）の nk37:{...} の中にあるので、
+ *   「更新者」列より右（O列以降）に、見るための列として書き出す（計算には使わない）。
+ * - 売上データ（B〜N列）には一切書きこまない。見出しの書きかえに失敗しても、
+ *   読み書きの返事は今までどおり返す（アプリ側は古いままでも動く）。
+ * - 反映のしかた: 今のデプロイの URL はそのまま。「デプロイ」→「デプロイを管理」→
+ *   鉛筆マーク → バージョン「新バージョン」→「デプロイ」で更新する。
+ * ===================================================================== */
+var CFG_DATE_40 = '2000-01-01';
+var CFG_PREFIX_40 = 'nk37cfg:';
+var EXTRA_PREFIX_40 = 'nk37:';
+var LEGACY_IDS_40 = ['oil_diesel', 'oil_95', 'oil_92', 'banana', 'ice', 'fish', 'vending', 'haircut', 'taxi', 'japan_shop'];
+var FIXED_COLS_40 = 14; /* 日付 + 10商品 + 経費 + 更新日時 + 更新者 */
+var UNUSED_MARK_40 = '（使わない）';
+
+function syncHeadersSafe_(days) {
+  try {
+    syncHeaders_(days);
+  } catch (err) {
+    /* 見出しの更新に失敗しても、売上の読み書きは止めない */
+  }
+}
+
+function readItemCfg40_(days) {
+  var row = days && days[CFG_DATE_40];
+  if (!row || typeof row.updatedBy !== 'string' || row.updatedBy.indexOf(CFG_PREFIX_40) !== 0) return null;
+  var o;
+  try { o = JSON.parse(row.updatedBy.slice(CFG_PREFIX_40.length)); } catch (e) { return null; }
+  if (!o || !Array.isArray(o.items)) return null;
+  var items = [], seen = {};
+  for (var i = 0; i < o.items.length; i++) {
+    var it = o.items[i];
+    if (!it || typeof it !== 'object') continue;
+    var id = String(it.id == null ? '' : it.id);
+    if (!/^[A-Za-z0-9_]{1,40}$/.test(id) || seen[id]) continue;
+    seen[id] = true;
+    var name = String(it.n == null ? '' : it.n).replace(/[\r\n\t]+/g, ' ').replace(/^\s+|\s+$/g, '');
+    items.push({ id: id, n: name, unused: !!(it.h || it.d) });
+  }
+  return items.length ? items : null;
+}
+
+function headerText40_(name, unused) {
+  var t = name || '（名前なし）';
+  if (unused && t.indexOf(UNUSED_MARK_40) < 0) t += UNUSED_MARK_40;
+  return t;
+}
+
+function extraAmounts40_(updatedBy) {
+  if (typeof updatedBy !== 'string' || updatedBy.indexOf(EXTRA_PREFIX_40) !== 0) return null;
+  try {
+    var o = JSON.parse(updatedBy.slice(EXTRA_PREFIX_40.length));
+    return (o && o.x && typeof o.x === 'object') ? o.x : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function syncHeaders_(days) {
+  var cfg = readItemCfg40_(days);
+  if (!cfg) return; /* 商品リストがまだ無い（名前を変えていない）ときは、見出しを触らない */
+  var sh = getSheet_();
+  var byId = {};
+  cfg.forEach(function (it) { byId[it.id] = it; });
+
+  /* 1) 最初の10商品（B〜K列） */
+  var legacyHeaders = [];
+  for (var i = 0; i < 10; i++) {
+    var it = byId[LEGACY_IDS_40[i]];
+    legacyHeaders.push(it ? headerText40_(it.n || ITEM_HEADERS[i], it.unused) : ITEM_HEADERS[i]);
+  }
+  writeHeaderCells40_(sh, 2, legacyHeaders);
+
+  /* 2) あとから足した商品（O列以降） */
+  var extras = cfg.filter(function (x) { return LEGACY_IDS_40.indexOf(x.id) < 0 && !x.unused || (LEGACY_IDS_40.indexOf(x.id) < 0 && x.unused); });
+  /* 完全に消した追加商品（d=1）も、金額が残っていなければ出さない。金額は下で判定する */
+  var lastCol = Math.max(sh.getLastColumn(), FIXED_COLS_40);
+  var oldExtraCols = lastCol - FIXED_COLS_40;
+  var width = Math.max(extras.length, oldExtraCols);
+  if (width <= 0) return;
+  var need = FIXED_COLS_40 + width;
+  if (sh.getMaxColumns() < need) sh.insertColumnsAfter(sh.getMaxColumns(), need - sh.getMaxColumns());
+
+  var values = sh.getDataRange().getValues();
+  var keep = [];
+  extras.forEach(function (x) {
+    if (!x.unused) { keep.push(x); return; }
+    /* 使わなくした追加商品は、どこかの日に金額が残っていれば「（使わない）」付きで出す */
+    for (var r = 1; r < values.length; r++) {
+      if (normalizeDate_(values[r][0]) === CFG_DATE_40) continue;
+      var xa = extraAmounts40_(values[r][13]);
+      if (xa && num_(xa[x.id])) { keep.push(x); return; }
+    }
+  });
+  extras = keep;
+  width = Math.max(extras.length, oldExtraCols);
+  if (width <= 0) return;
+  need = FIXED_COLS_40 + width;
+  if (sh.getMaxColumns() < need) sh.insertColumnsAfter(sh.getMaxColumns(), need - sh.getMaxColumns());
+
+  var head = [], body = [];
+  for (var c = 0; c < width; c++) head.push(c < extras.length ? headerText40_(extras[c].n, extras[c].unused) : '');
+  for (var r2 = 1; r2 < values.length; r2++) {
+    var date = normalizeDate_(values[r2][0]);
+    var line = [];
+    var xa2 = date && date !== CFG_DATE_40 ? extraAmounts40_(values[r2][13]) : null;
+    for (var c2 = 0; c2 < width; c2++) {
+      if (c2 >= extras.length || !date || date === CFG_DATE_40) { line.push(''); continue; }
+      var v = xa2 ? num_(xa2[extras[c2].id]) : 0;
+      line.push(v ? v : '');
+    }
+    body.push(line);
+  }
+  var hr = sh.getRange(1, FIXED_COLS_40 + 1, 1, width);
+  hr.setNumberFormat('@');
+  if (!sameRow40_(hr.getValues()[0], head)) hr.setValues([head]);
+  if (body.length) {
+    var br = sh.getRange(2, FIXED_COLS_40 + 1, body.length, width);
+    var cur = br.getValues();
+    var changed = false;
+    for (var k = 0; k < body.length && !changed; k++) if (!sameRow40_(cur[k], body[k])) changed = true;
+    if (changed) br.setValues(body);
+  }
+}
+
+function sameRow40_(a, b) {
+  if (!a || a.length !== b.length) return false;
+  for (var i = 0; i < b.length; i++) if (String(a[i]) !== String(b[i])) return false;
+  return true;
+}
+
+function writeHeaderCells40_(sh, startCol, headers) {
+  var rng = sh.getRange(1, startCol, 1, headers.length);
+  var cur = rng.getValues()[0];
+  if (sameRow40_(cur, headers)) return;
+  rng.setNumberFormat('@');
+  rng.setValues([headers]);
 }
