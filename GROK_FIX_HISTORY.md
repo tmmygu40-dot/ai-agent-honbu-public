@@ -63,3 +63,21 @@
   - PC 1280x800 / 390x844：analytics.js・lang-switcher.js・share-bar.js が読み込まれ、右上の言語ボタンと右下の共通共有ボタンが表示。AdSense タグが DOM に存在。
   - 5ジャンル×ランダム10問完走、全ジャンル混合10問。結果シェアの「端末で共有」は PC で非表示、モバイル（navigator.share スタブ）で表示されスコア入り。
   - 全600問・重複0・標識SVG40種。横スクロール0px、JSエラー0件。
+
+### 2026-12-18 fix-58：AdSense申請前の仕上げ（共通シェアボタンのスマホ調整・利用規約ページの共通タグ追加・壊れたCSS参照の削除）
+
+- 対象ファイル（8ファイル）：
+  - `share-bar.js`
+  - `terms.html`
+  - `アイメイク手順ガイドアプリ/index.html`、`店内BGMプレイリストメモアプリ/index.html`、`文房具コレクション整理メモアプリ/index.html`、`督促文書作成アシストアプリ/index.html`、`農業者温室管理記録アプリ/index.html`、`顧客接触頻度自動アラートアプリ/index.html`（一覧外・noindex の旧ページ）
+- ベース（origin/main）：`91bd8bde1f6ccad073b7480494638f265f1657d4`
+- コミット：`60b7fa073aee029413cd84d66244c90be756f7a9`（ブランチ `grok-fix58-adsense-precheck`）
+- 変更前バックアップ：`/workspace/nekopoke-fixes/hc58/backup/`（share-bar.js.before58、terms.html.before58、各ページの *_index.html.before58）
+- なぜ：スマホで右下の共通共有ボタンがページ内のボタンやフッターのリンクに重なっていた。terms.html だけ AdSense script と analytics.js が無かった。旧ページ6件が存在しない CSS を読み込んで 404 になっていた。
+- どう直した：
+  - share-bar.js：スマホ幅（〜600px）では右下の丸いアイコンのみ（44px・文字なし・aria-label="共有"）、スクロール中は半透明（opacity .35、止まって約1秒で戻す）、body 下に余白76pxを追加。PC は変更なし。ボタンを空き位置へ動かす処理は入れていない。
+  - terms.html：AdSense script と `/assets/js/analytics.js` を privacy.html 等と同じ形で追加。
+  - 旧ページ6件：存在しない CSS を参照する `<link rel="stylesheet">` を削除（表示の変化なし）。
+  - ads.txt・工場リポジトリ・入れ子コピーのフォルダ・その他の旧ページは変更なし。
+- 点検：公開アプリ1,165本は AdSense・analytics.js 欠落0、noindex 0、title/description 欠落0、壊れた内部リンク0。
+- 検証（Playwright Chromium、ローカル配信、`/workspace/nekopoke-fixes/hc58/test/bottom.py`、結果 `result58.json`）：代表20ページ×1280/390/360px の60通りで、最下部で共有ボタンに隠れる押せる要素0件（変更前は390pxで20ページ中11ページ）、スマホのボタンは44×44pxのアイコンのみ、共有メニューはタップで開く、横スクロール0、JSエラー0、言語ボタン表示。
