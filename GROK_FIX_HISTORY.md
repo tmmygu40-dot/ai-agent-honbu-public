@@ -148,3 +148,10 @@
   - Playwright Chromium（ローカル配信、外部通信はブロック）、390px と 1280px、親アプリ29本＋トップ×2：全ページ200、JSエラー0、読み込み失敗0、見出しとアプリの操作欄の表示OK。横スクロールは「コインパーキング計算アプリ」の390pxだけあり（ページ幅550px）。変更前（origin/main）でも同じ550pxなので、以前からの問題で今回の削除とは関係なし。
   - 入れ子のURL29件はローカルで404。
 - 公開結果：（公開後に記入）
+
+### 2026-12-26 kankoji-2quiz-privacy.html の新規追加
+
+- `kankoji-2quiz-privacy.html` を2級管工事 合格クイズ（jp.nekopoke.kankoji2quiz）のGoogle Play公開用プライバシーポリシーとして新規追加（兄貴の承認済み）
+- 対象ファイル：`kankoji-2quiz-privacy.html`（新規）
+- ベース（origin/main）：`4151453e3562d276f80d404b524576161878a43c`
+- ads.txt、既存アプリ、その他のファイルは変更なし。
