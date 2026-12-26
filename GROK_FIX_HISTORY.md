@@ -155,3 +155,10 @@
 - 対象ファイル：`kankoji-2quiz-privacy.html`（新規）
 - ベース（origin/main）：`4151453e3562d276f80d404b524576161878a43c`
 - ads.txt、既存アプリ、その他のファイルは変更なし。
+
+### 2026-12-26 privacy.html への資格ナビQ追記
+
+- `privacy.html` にAndroidアプリ『資格ナビQ』（jp.nekopoke.allcertquiz）用のプライバシーポリシー追記セクションを追加し、最終更新日を 2026-12-26 に更新（既存のWebサイト向け文面は維持・兄貴承認済み）
+- 対象ファイル：`privacy.html`
+- ベース（origin/main）：`388d4a0e695d6a013afeb2687426bc31d4cc46c5`
+- ads.txt、既存アプリ、その他のファイルは変更なし。
