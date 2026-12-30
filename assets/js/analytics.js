@@ -17,6 +17,15 @@
       (document.head || document.documentElement).appendChild(sb);
     }
   } catch (e) {}
+  // nk-app-banner: ページに合うスマホアプリ案内バナーを読み込む（計測とは無関係。失敗しても計測に影響しない）
+  try {
+    if (!window.__nkAppBanner && !document.querySelector('script[src="/app-banner.js"]')) {
+      var ab = document.createElement('script');
+      ab.src = '/app-banner.js';
+      ab.defer = true;
+      (document.head || document.documentElement).appendChild(ab);
+    }
+  } catch (e) {}
   // nk-fix38: 本番ドメイン以外（ローカル確認・テスト）では計測しない
   var h = location.hostname;
   if (h !== 'nekopoke.jp' && h !== 'www.nekopoke.jp') return;
