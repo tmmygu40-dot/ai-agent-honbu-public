@@ -210,3 +210,10 @@
   4. 履歴記録（1ファイル）
      - `GROK_FIX_HISTORY.md`（本追記）
 - 対象外保護：`ads.txt`、`robots.txt`、`sitemap.xml`、公開中の現行1,165アプリ、未確認旧ページ8,533件、アクセス実績あり4,961件の削除は一切なし。
+
+### 2027-01-01 furima-dentaku-privacy.html の新規追加
+
+- `furima-dentaku-privacy.html` をフリマ電卓（jp.nekopoke.furimadentaku）のGoogle Play公開用プライバシーポリシーとして新規追加
+- 対象ファイル：`furima-dentaku-privacy.html`（新規）
+- ベース（origin/main）：`de5721520f781b6d9fc51ffd869f503f826d2e75`
+- ads.txt、既存アプリ、sitemap.xml、robots.txt、その他のファイルは変更なし。
